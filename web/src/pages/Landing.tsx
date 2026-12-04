@@ -35,7 +35,7 @@ export default function Landing() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Logo />
         <nav className="flex items-center gap-2">
-          <a href="#waitlist" className="hidden px-3 text-sm text-muted hover:text-white sm:block">Waitlist</a>
+          <a href="#waitlist" className="hidden px-3 text-sm text-muted hover:text-ink sm:block">Waitlist</a>
           <Link to="/studio"><Button size="md">Try it live</Button></Link>
         </nav>
       </header>
@@ -47,7 +47,7 @@ export default function Landing() {
       <Waitlist />
 
       <footer className="border-t border-line px-5 py-10 text-center text-sm text-muted">
-        <Logo className="mb-3 text-white" />
+        <Logo className="mb-3 text-ink" />
         <p>Built at the SapinSapin AI x BetterGov buildathon</p>
       </footer>
     </div>
@@ -57,12 +57,11 @@ export default function Landing() {
 function Hero() {
   return (
     <section className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-8 lg:grid-cols-[1.05fr_1fr] lg:pt-16">
-      <div className="pointer-events-none absolute -left-40 top-10 h-96 w-96 rounded-full bg-rec/20 blur-[120px]" />
       <div className="relative">
         <Eyebrow className="mb-5 flex items-center gap-2"><RecDot /> AI producer for creators</Eyebrow>
         <h1 className="text-5xl leading-[0.95] sm:text-6xl lg:text-7xl">
           Your AI director.
-          <span className="mt-3 block text-white/60">You shoot.</span>
+          <span className="mt-3 block text-ink/60">You shoot.</span>
           <span className="block">Direk edits, <span className="text-rec">in your style.</span></span>
         </h1>
         <p className="mt-6 max-w-lg text-lg text-muted">
@@ -89,7 +88,7 @@ function BeforeAfter() {
           {RAW.map((src, i) => (
             <motion.div
               key={src}
-              className="aspect-[9/16] overflow-hidden rounded-xl bg-surface ring-1 ring-white/10"
+              className="aspect-[9/16] overflow-hidden rounded-xl bg-surface ring-1 ring-ink/10"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.15 * i }}
@@ -110,7 +109,7 @@ function BeforeAfter() {
         ))}
       </div>
       <div>
-        <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.2em] text-amber">Finished reel</p>
+        <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.2em] text-ochre">Finished reel</p>
         <PhoneFrame>
           <PhoneVideo src="/demo/reel.mp4" poster="/demo/reel.jpg" />
         </PhoneFrame>
@@ -136,7 +135,7 @@ function HowItWorks() {
             <Card className="h-full transition hover:border-rec/50">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs text-muted">TAKE {s.n}</span>
-                {i === 3 ? <RecDot /> : <span className="h-2.5 w-2.5 rounded-full bg-white/15" />}
+                {i === 3 ? <RecDot /> : <span className="h-2.5 w-2.5 rounded-full bg-ink/15" />}
               </div>
               <h3 className="mt-6 text-2xl">{s.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted">{s.body}</p>
@@ -169,9 +168,9 @@ function FilipinoStrip() {
   return (
     <section className="relative my-10 overflow-hidden border-y border-line bg-surface py-10">
       <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 md:flex-row md:items-center md:justify-between">
-        <h2 className="text-3xl sm:text-4xl">Built for <span className="text-amber">Filipino creators</span>.</h2>
+        <h2 className="text-3xl sm:text-4xl">Built for <span className="text-ochre">Filipino creators</span>.</h2>
         <div className="flex flex-wrap gap-2">
-          {items.map((i) => <span key={i} className="rounded-full border border-white/10 px-4 py-2 text-sm text-white/80">{i}</span>)}
+          {items.map((i) => <span key={i} className="rounded-full border border-ink/10 px-4 py-2 text-sm text-ink/80">{i}</span>)}
         </div>
       </div>
     </section>
@@ -201,14 +200,14 @@ export function WaitlistForm({ compact = false }: { compact?: boolean }) {
 
   if (done !== null) {
     return (
-      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-amber/40 bg-amber/10 p-6 text-center">
+      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-ochre/40 bg-amber/10 p-6 text-center">
         <p className="font-display text-2xl font-bold">You're on the list.</p>
         <p className="mt-1 text-muted">Creator #{done}. We'll message {form.handle} when your spot opens.</p>
       </motion.div>
     )
   }
 
-  const input = 'w-full rounded-xl border border-line bg-bg px-4 py-3 text-white placeholder:text-white/30 focus:border-amber focus:outline-none'
+  const input = 'w-full rounded-xl border border-line bg-surface px-4 py-3 text-ink placeholder:text-ink/30 focus:border-ochre focus:outline-none'
   return (
     <form onSubmit={submit} className={`grid gap-3 ${compact ? '' : 'sm:grid-cols-2'}`}>
       <label className="grid gap-1.5 text-sm text-muted">

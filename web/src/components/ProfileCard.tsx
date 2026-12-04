@@ -18,8 +18,8 @@ function fields(p: Profile): Field[] {
             {c.casing === 'upper' ? 'AA' : c.casing === 'lower' ? 'aa' : 'Aa'}
           </span>
           {[c.font_feel, c.size, c.position].filter(Boolean).join(' · ')}
-          <span className="h-3 w-3 rounded-full ring-1 ring-white/30" style={{ background: c.color }} />
-          <span className="h-3 w-3 rounded-full ring-1 ring-white/30" style={{ background: c.highlight_color }} />
+          <span className="h-3 w-3 rounded-full ring-1 ring-ink/30" style={{ background: c.color }} />
+          <span className="h-3 w-3 rounded-full ring-1 ring-ink/30" style={{ background: c.highlight_color }} />
         </span>
       ),
     },
@@ -44,7 +44,7 @@ function fields(p: Profile): Field[] {
 }
 
 function Chips({ items, tone }: { items: string[]; tone: 'amber' | 'rec' }) {
-  const cls = tone === 'amber' ? 'border-amber/30 bg-amber/10 text-amber' : 'border-rec/30 bg-rec/10 text-[#ff8a83]'
+  const cls = tone === 'amber' ? 'border-ink bg-amber/40 text-ink' : 'border-ink bg-rec/15 text-rec-dark'
   return (
     <span className="flex flex-wrap gap-1.5">
       {items.map((i) => <span key={i} className={`rounded-full border px-2.5 py-0.5 text-xs ${cls}`}>{i}</span>)}
@@ -64,7 +64,7 @@ export default function ProfileCard({ profile, animate = false, title = 'Brand p
   }, [profile, animate, all.length])
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-line bg-surface">
+    <div className="relative overflow-hidden rounded-2xl border-[1.5px] border-ink bg-surface">
       <div className="flex items-center justify-between border-b border-line bg-surface-2 px-5 py-3">
         <span className="font-display text-sm font-bold">{title}</span>
         <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
@@ -76,20 +76,20 @@ export default function ProfileCard({ profile, animate = false, title = 'Brand p
           {all.slice(0, shown).map((f) => (
             <motion.div
               key={f.label}
-              initial={{ opacity: 0, x: -12, backgroundColor: 'rgba(255,176,32,0.12)' }}
-              animate={{ opacity: 1, x: 0, backgroundColor: 'rgba(255,176,32,0)' }}
+              initial={{ opacity: 0, x: -12, backgroundColor: 'rgba(227,176,75,0.35)' }}
+              animate={{ opacity: 1, x: 0, backgroundColor: 'rgba(227,176,75,0)' }}
               transition={{ duration: 0.5 }}
               className="grid grid-cols-[110px_1fr] gap-3 px-5 py-3 text-sm"
             >
               <dt className="font-mono text-[11px] uppercase tracking-wider text-muted pt-0.5">{f.label}</dt>
-              <dd className="text-white/90">{f.value}</dd>
+              <dd className="text-ink">{f.value}</dd>
             </motion.div>
           ))}
         </AnimatePresence>
       </dl>
       {shown < all.length && (
         <div className="space-y-2 px-5 py-4">
-          {[0, 1].map((i) => <div key={i} className="h-3 animate-pulse rounded bg-white/5" style={{ width: `${70 - i * 25}%` }} />)}
+          {[0, 1].map((i) => <div key={i} className="h-3 animate-pulse rounded bg-ink/5" style={{ width: `${70 - i * 25}%` }} />)}
         </div>
       )}
     </div>

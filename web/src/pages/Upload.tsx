@@ -53,13 +53,13 @@ export default function Upload() {
       <div className="mt-8 grid gap-3">
         <label className="block">
           <input type="file" accept="video/*" capture="environment" hidden onChange={(e) => send(Array.from(e.target.files || []))} />
-          <span className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-rec py-5 font-display text-xl font-bold shadow-[0_10px_40px_-10px_#FF3B30] active:scale-[.98]">
+          <span className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-rec py-5 font-display text-xl font-bold active:scale-[.98]">
             <span className="h-4 w-4 rounded-full bg-white" /> Record a clip
           </span>
         </label>
         <label className="block">
           <input type="file" accept="video/*" multiple hidden onChange={(e) => send(Array.from(e.target.files || []))} />
-          <span className="flex w-full cursor-pointer items-center justify-center rounded-2xl border border-white/15 py-4 font-semibold active:scale-[.98]">
+          <span className="flex w-full cursor-pointer items-center justify-center rounded-2xl border border-ink/15 py-4 font-semibold active:scale-[.98]">
             Choose from gallery
           </span>
         </label>
@@ -68,7 +68,7 @@ export default function Upload() {
       {pct !== null && (
         <div className="mt-6">
           <div className="flex justify-between font-mono text-xs text-muted"><span>Uploading{queued > 1 ? ` (${queued} left)` : ''}</span><span>{pct}%</span></div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10">
             <motion.div className="h-full bg-amber" animate={{ width: `${pct}%` }} />
           </div>
         </div>
@@ -82,7 +82,7 @@ export default function Upload() {
             <motion.li key={c.name} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }}
               className="relative aspect-[9/16] overflow-hidden rounded-lg bg-surface">
               <img src={c.thumb} alt="" className="h-full w-full object-cover" />
-              <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 font-mono text-[10px]">{c.duration.toFixed(0)}s</span>
+              <span className="absolute bottom-1 left-1 rounded bg-surface/90 border border-ink px-1 font-mono text-[10px]">{c.duration.toFixed(0)}s</span>
             </motion.li>
           ))}
         </AnimatePresence>

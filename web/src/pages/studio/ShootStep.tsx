@@ -51,8 +51,8 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
             <p className="flex items-center gap-2 font-semibold"><RecDot /> Waiting for clips</p>
             <p className="mt-2 break-all font-mono text-xs text-muted">{uploadUrl}</p>
             <p className="mt-3 text-xs text-muted">Phone and laptop must be on the same Wi-Fi.</p>
-            {isLocal && <p className="mt-2 text-xs text-amber">No Wi-Fi address found. Connect the laptop to Wi-Fi and reload.</p>}
-            {demo && <p className="mt-2 text-xs text-amber">Demo mode trims each clip to 10 seconds.</p>}
+            {isLocal && <p className="mt-2 text-xs text-ochre">No Wi-Fi address found. Connect the laptop to Wi-Fi and reload.</p>}
+            {demo && <p className="mt-2 text-xs text-ochre">Demo mode trims each clip to 10 seconds.</p>}
           </div>
         </Card>
         <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => add(Array.from(e.target.files || []))} />
@@ -61,7 +61,7 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
           <Button size="lg" disabled={!clips.length} onClick={next}>
             {clips.length ? `Edit ${clips.length} clip${clips.length > 1 ? 's' : ''} →` : 'Waiting for clips…'}
           </Button>
-          <button className="text-sm text-muted underline-offset-4 hover:text-white hover:underline" onClick={() => input.current?.click()}>
+          <button className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline" onClick={() => input.current?.click()}>
             {pct !== null ? `Uploading ${pct}%` : 'Add from this laptop'}
           </button>
         </div>
@@ -71,7 +71,7 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
           Clips in · {clips.length} · {clips.reduce((s, c) => s + c.duration, 0).toFixed(0)}s raw
         </p>
         {clips.length === 0 ? (
-          <div className="grid aspect-[16/9] place-items-center rounded-2xl border border-dashed border-white/15 text-sm text-muted">
+          <div className="grid aspect-[16/9] place-items-center rounded-2xl border border-dashed border-ink/15 text-sm text-muted">
             Clips appear here live
           </div>
         ) : (
@@ -79,11 +79,11 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
             <AnimatePresence>
               {clips.map((c) => (
                 <motion.li key={c.name} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}
-                  className="group relative aspect-[9/16] overflow-hidden rounded-xl bg-surface ring-1 ring-white/10">
+                  className="group relative aspect-[9/16] overflow-hidden rounded-xl bg-surface ring-1 ring-ink/10">
                   <img src={c.thumb} alt="" className="h-full w-full object-cover" />
-                  <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px]">{c.duration.toFixed(1)}s</span>
+                  <span className="absolute bottom-1.5 left-1.5 rounded bg-surface/90 border border-ink px-1.5 py-0.5 font-mono text-[10px]">{c.duration.toFixed(1)}s</span>
                   <button onClick={() => remove(c.name)} aria-label={`Remove ${c.name}`}
-                    className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-xs opacity-0 transition group-hover:opacity-100 focus:opacity-100">✕</button>
+                    className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-surface/90 border border-ink text-xs opacity-0 transition group-hover:opacity-100 focus:opacity-100">✕</button>
                 </motion.li>
               ))}
             </AnimatePresence>

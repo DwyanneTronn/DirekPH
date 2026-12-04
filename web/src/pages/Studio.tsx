@@ -68,8 +68,8 @@ export default function Studio() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/"><Logo /></Link>
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest">
-          {demo && <span className="rounded-full bg-amber px-2.5 py-1 font-bold text-black">Demo<span className="hidden sm:inline"> · 10s clips</span></span>}
-          <span className={`hidden rounded-full px-2.5 py-1 sm:inline ${status.mock ? 'bg-white/10 text-muted' : 'bg-rec/15 text-rec'}`}>
+          {demo && <span className="rounded-full bg-amber px-2.5 py-1 font-bold text-ink border-[1.5px] border-ink">Demo<span className="hidden sm:inline"> · 10s clips</span></span>}
+          <span className={`hidden rounded-full px-2.5 py-1 sm:inline ${status.mock ? 'bg-ink/10 text-muted' : 'bg-rec/15 text-rec'}`}>
             {status.mock ? 'Offline answers' : `Grok live`}
           </span>
         </div>
@@ -101,32 +101,32 @@ export default function Studio() {
 function Timeline({ step, done, onPick }: { step: number; done: boolean[]; onPick: (i: number) => void }) {
   return (
     <nav aria-label="Studio steps" className="mx-auto max-w-6xl px-5">
-      <div className="relative overflow-hidden rounded-xl bg-[#050507] ring-1 ring-line">
-        <div className="sprockets h-3 bg-[#22222c]" />
-        <ol className="grid grid-cols-4 gap-px bg-[#22222c]">
+      <div className="relative overflow-hidden rounded-xl border-[1.5px] border-ink bg-surface">
+        <div className="sprockets h-3 bg-tan" />
+        <ol className="grid grid-cols-4 gap-px bg-ink">
           {STEPS.map((label, i) => {
             const active = i === step
             return (
-              <li key={label} className="relative bg-[#050507]">
+              <li key={label} className="relative bg-surface">
                 <button
                   onClick={() => onPick(i)}
                   aria-current={active ? 'step' : undefined}
                   className={`relative flex w-full flex-col items-start gap-1 px-3 py-3 text-left transition sm:px-5 sm:py-4 ${active ? 'bg-surface' : 'hover:bg-surface/60'}`}
                 >
                   <span className="font-mono text-[10px] tracking-widest text-muted">00:{String(i * 15).padStart(2, '0')}:00</span>
-                  <span className={`flex items-center gap-2 font-display text-base font-bold sm:text-lg ${active ? 'text-white' : 'text-white/50'}`}>
-                    {done[i] && !active ? <span className="text-amber">✓</span> : <span className="font-mono text-xs text-muted">{i + 1}</span>}
+                  <span className={`flex items-center gap-2 font-display text-base font-bold sm:text-lg ${active ? 'text-ink' : 'text-ink/50'}`}>
+                    {done[i] && !active ? <span className="text-ochre">✓</span> : <span className="font-mono text-xs text-muted">{i + 1}</span>}
                     {label}
                   </span>
                   {active && (
-                    <motion.span layoutId="playhead" className="absolute inset-x-0 bottom-0 h-[3px] bg-rec shadow-[0_0_12px_#FF3B30]" />
+                    <motion.span layoutId="playhead" className="absolute inset-x-0 bottom-0 h-[3px] bg-rec" />
                   )}
                 </button>
               </li>
             )
           })}
         </ol>
-        <div className="sprockets h-3 bg-[#22222c]" />
+        <div className="sprockets h-3 bg-tan" />
       </div>
     </nav>
   )

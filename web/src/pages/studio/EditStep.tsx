@@ -63,7 +63,7 @@ export default function EditStep({ sid, plan }: StudioCtx) {
               {clips.length} clips, about {clips.reduce((s, c) => s + c.duration, 0).toFixed(0)}s of raw footage,
               cut to a {plan?.length_seconds || 30}s reel in your style.
             </p>
-            {!plan && <p className="mt-3 text-sm text-amber">Finish the Plan step first so Direk knows the story.</p>}
+            {!plan && <p className="mt-3 text-sm text-ochre">Finish the Plan step first so Direk knows the story.</p>}
             <Button size="lg" className="mt-8" disabled={!clips.length || !plan} onClick={() => roll()}>
               <RecDot className="bg-white" /> Roll the edit
             </Button>
@@ -109,9 +109,9 @@ export default function EditStep({ sid, plan }: StudioCtx) {
 }
 
 function DirectorsLog({ log, running, boxRef }: { log: LogLine[]; running: boolean; boxRef: React.RefObject<HTMLOListElement | null> }) {
-  const color = (k: string) => ({ hook: 'text-amber', cut: 'text-amber', done: 'text-[#7dffa8]', error: 'text-rec', start: 'text-white' }[k] || 'text-white/75')
+  const color = (k: string) => ({ hook: 'text-ochre', cut: 'text-ochre', done: 'text-sage-dark', error: 'text-rec', start: 'text-ink font-semibold' }[k] || 'text-ink/75')
   return (
-    <Card className="mt-6 bg-[#08080b] p-0">
+    <Card className="mt-6 bg-surface p-0">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
         <span className="font-mono text-[11px] uppercase tracking-widest text-muted">Director's log</span>
         {running && <span className="flex items-center gap-2 font-mono text-[11px] text-rec"><RecDot /> REC</span>}
@@ -140,7 +140,7 @@ function Why({ result }: { result: RenderResult }) {
     <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
       <h2 className="text-2xl">Why this edit</h2>
       <Card className="mt-3">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-amber">Hook · {w.hook.clip} at {w.hook.at}</p>
+        <p className="font-mono text-[11px] uppercase tracking-widest text-ochre">Hook · {w.hook.clip} at {w.hook.at}</p>
         <p className="mt-1.5 font-display text-xl font-bold">“{w.hook.caption || '(visual hook, no caption)'}”</p>
       </Card>
       <div className="mt-3 grid grid-cols-3 gap-3">

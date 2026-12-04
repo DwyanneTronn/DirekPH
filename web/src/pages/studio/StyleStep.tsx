@@ -52,11 +52,11 @@ export default function StyleStep({ demo, profile, setProfile, next }: StudioCtx
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); setFiles(Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('video')).slice(0, 6)) }}
           onClick={() => input.current?.click()}
-          className="mt-8 cursor-pointer rounded-2xl border border-dashed border-white/20 bg-surface/50 p-6 text-center transition hover:border-amber/60"
+          className="mt-8 cursor-pointer rounded-2xl border border-dashed border-ink/20 bg-surface/50 p-6 text-center transition hover:border-ochre/60"
         >
           {files.length ? (
             <ul className="space-y-1 text-left text-sm">
-              {files.map((f) => <li key={f.name} className="truncate font-mono text-white/80">▶ {f.name}</li>)}
+              {files.map((f) => <li key={f.name} className="truncate font-mono text-ink/80">▶ {f.name}</li>)}
             </ul>
           ) : (
             <p className="text-sm text-muted">Drop 3 past videos here, or click to choose</p>
@@ -67,7 +67,7 @@ export default function StyleStep({ demo, profile, setProfile, next }: StudioCtx
           {profile && !files.length ? (
             <>
               <Button size="lg" onClick={next}>Next: plan the shoot →</Button>
-              <button className="text-sm text-muted underline-offset-4 hover:text-white hover:underline" onClick={() => input.current?.click()}>
+              <button className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline" onClick={() => input.current?.click()}>
                 Re-learn from new videos
               </button>
             </>
