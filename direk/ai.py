@@ -1,0 +1,150 @@
+"""Grok client (xAI API) with a demo/mock mode.
+
+Everything model-related lives here so it can be swapped at the event once you
+confirm model names at the Setup Bar. Set DIREK_MOCK=1 (or leave XAI_API_KEY
+empty) to run the whole app with canned Taglish answers and no network.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+from pathlib import Path
+
+import httpx
+
+XAI_BASE = os.getenv("XAI_BASE_URL", "https://api.x.ai/v1")
+XAI_KEY = os.getenv("XAI_API_KEY", "")
+MODEL = os.getenv("XAI_MODEL", "grok-4.7")            # text + vision
+FAST_MODEL = os.getenv("XAI_FAST_MODEL", MODEL)       # chat/interview
+MOCK = os.getenv("DIREK_MOCK", "0") == "1" or not XAI_KEY
+
+# Running total of tokens, so you can show cost per reel in the demo.
+USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0}
+
+
+class AIError(RuntimeError):
+    pass
+
+
+def _headers():
+    return {"Authorization": f"Bearer {XAI_KEY}", "Content-Type": "application/json"}
+
+
+def _track(usage: dict | None):
+    USAGE["calls"] += 1
+    if usage:
+        USAGE["prompt_tokens"] += usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+        USAGE["completion_tokens"] += usage.get("completion_tokens") or usage.get("output_tokens") or 0
+
+
+def image_part(path: Path) -> dict:
+    b64 = base64.b64encode(path.read_bytes()).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": "low"}}
+
+
+def chat(messages: list[dict], model: str | None = None, temperature: float = 0.7) -> str:
+    """OpenAI-compatible chat completion against xAI."""
+    body = {"model": model or MODEL, "messages": messages, "temperature": temperature}
+    try:
+        r = httpx.post(f"{XAI_BASE}/chat/completions", headers=_headers(), json=body, timeout=180)
+    except httpx.HTTPError as e:
+        raise AIError(f"Could not reach Grok: {e}") from e
+    if r.status_code != 200:
+        raise AIError(f"Grok returned {r.status_code}: {r.text[:400]}")
+    data = r.json()
+    _track(data.get("usage"))
+    return data["choices"][0]["message"]["content"]
+
+
+def extract_json(text: str):
+    """Pull the first JSON object/array out of a model answer."""
+    m = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", text, re.S)
+    raw = m.group(1) if m else None
+    if raw is None:
+        start = min([i for i in (text.find("{"), text.find("[")) if i != -1], default=-1)
+        if start == -1:
+            raise AIError("Grok did not return JSON. Try again.")
+        raw = text[start:]
+        end = max(raw.rfind("}"), raw.rfind("]"))
+        raw = raw[: end + 1]
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise AIError(f"Grok returned malformed JSON: {e}") from e
+
+
+def chat_json(system: str, user_content, model: str | None = None):
+    msgs = [{"role": "system", "content": system + "\nReply with JSON only."},
+            {"role": "user", "content": user_content}]
+    return extract_json(chat(msgs, model=model, temperature=0.4))
+
+
+def search_x(prompt: str) -> tuple[str, list[str]]:
+    """Ask Grok with live X + web search (Responses API, x_search tool).
+
+    Returns (text, citations). Raises AIError if the endpoint shape differs,
+    so callers can fall back to plain chat.
+    """
+    body = {
+        "model": MODEL,
+        "input": [{"role": "user", "content": prompt}],
+        "tools": [{"type": "x_search"}, {"type": "web_search"}],
+    }
+    try:
+        r = httpx.post(f"{XAI_BASE}/responses", headers=_headers(), json=body, timeout=240)
+    except httpx.HTTPError as e:
+        raise AIError(f"Could not reach Grok search: {e}") from e
+    if r.status_code != 200:
+        raise AIError(f"Grok search returned {r.status_code}: {r.text[:300]}")
+    data = r.json()
+    _track(data.get("usage"))
+    text = data.get("output_text") or ""
+    if not text:
+        for item in data.get("output", []):
+            for c in item.get("content", []) or []:
+                if c.get("type") in ("output_text", "text"):
+                    text += c.get("text", "")
+    cites = data.get("citations") or []
+    cites = [c if isinstance(c, str) else c.get("url", "") for c in cites]
+    if not text:
+        raise AIError("Grok search returned no text")
+    return text, cites
+
+
+# ---------------------------------------------------------------- transcription
+
+GROQ_KEY = os.getenv("GROQ_API_KEY", "")
+XAI_STT_URL = os.getenv("XAI_STT_URL", "")            # set if you use Grok speech-to-text
+XAI_STT_MODEL = os.getenv("XAI_STT_MODEL", "grok-voice-transcribe-2.0")
+
+
+def transcribe(audio: Path) -> dict:
+    """Return {"text": str, "segments": [{"start","end","text"}]}.
+
+    Order: Grok STT (if XAI_STT_URL set) -> Groq Whisper -> empty (no captions
+    from speech; the plan's script is used for captions instead).
+    """
+    if MOCK:
+        return {"text": "", "segments": []}
+    attempts = []
+    if XAI_STT_URL and XAI_KEY:
+        attempts.append((XAI_STT_URL, XAI_KEY, XAI_STT_MODEL))
+    if GROQ_KEY:
+        attempts.append(("https://api.groq.com/openai/v1/audio/transcriptions", GROQ_KEY, "whisper-large-v3"))
+    for url, key, model in attempts:
+        try:
+            with audio.open("rb") as f:
+                r = httpx.post(url, headers={"Authorization": f"Bearer {key}"},
+                               files={"file": (audio.name, f, "audio/mpeg")},
+                               data={"model": model, "response_format": "verbose_json"},
+                               timeout=180)
+            if r.status_code == 200:
+                d = r.json()
+                segs = [{"start": float(s.get("start", 0)), "end": float(s.get("end", 0)),
+                         "text": s.get("text", "").strip()} for s in d.get("segments", []) or []]
+                return {"text": d.get("text", ""), "segments": segs}
+        except httpx.HTTPError:
+            continue
+    return {"text": "", "segments": []}

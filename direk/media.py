@@ -1,0 +1,197 @@
+"""FFmpeg helpers: probe, keyframes, audio, and the final styled render."""
+from __future__ import annotations
+
+import json
+import random
+import shutil
+import subprocess
+from pathlib import Path
+
+W, H = 1080, 1920
+FPS = 30
+
+
+def run(cmd: list[str]):
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"FFmpeg failed: {' '.join(cmd[:6])}...\n{p.stderr[-800:]}")
+    return p.stdout
+
+
+def probe(path: Path) -> dict:
+    out = run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+               "-of", "json", str(path)])
+    d = json.loads(out)
+    return {"duration": float(d["format"].get("duration", 0) or 0),
+            "has_audio": any(s.get("codec_type") == "audio" for s in d.get("streams", []))}
+
+
+def keyframes(video: Path, out_dir: Path, every: float = 2.0, max_frames: int = 8) -> list[Path]:
+    """One small JPEG every `every` seconds (capped) — what we send to Grok."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dur = probe(video)["duration"] or every
+    step = max(every, dur / max_frames)
+    frames = []
+    t = 0.2
+    while t < dur and len(frames) < max_frames:
+        f = out_dir / f"{video.stem}_{t:06.1f}.jpg"
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
+             "-vf", "scale=360:-2", "-q:v", "5", str(f)])
+        if f.exists():
+            frames.append(f)
+        t += step
+    return frames
+
+
+def extract_audio(video: Path, out: Path) -> Path | None:
+    if not probe(video)["has_audio"]:
+        return None
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+         "-b:a", "48k", str(out)])
+    return out
+
+
+# ------------------------------------------------------------------ captions
+
+FONT_BY_FEEL = {
+    "bold": "Inter Display Black", "clean": "Inter", "playful": "FreeSans",
+    "elegant": "DejaVu Serif", "minimal": "Inter", "handwritten": "FreeSans",
+}
+
+
+def _ass_color(hex_color: str) -> str:
+    h = (hex_color or "#FFFFFF").lstrip("#")
+    if len(h) != 6:
+        h = "FFFFFF"
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return f"&H00{b}{g}{r}".upper()
+
+
+def _ts(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+
+
+def _case(text: str, casing: str) -> str:
+    return {"upper": text.upper(), "lower": text.lower()}.get((casing or "").lower(), text)
+
+
+def write_ass(captions: list[dict], style: dict, out: Path):
+    """captions: [{start, end, text}] on the final timeline."""
+    feel = (style.get("font_feel") or "bold").lower()
+    font = style.get("font_name") or FONT_BY_FEEL.get(feel, "Inter")
+    size = {"small": 62, "medium": 80, "large": 104}.get((style.get("size") or "medium").lower(), 80)
+    pos = (style.get("position") or "center").lower()
+    align, margin_v = {"top": (8, 260), "bottom": (2, 360)}.get(pos, (5, 0))
+    color = _ass_color(style.get("color", "#FFFFFF"))
+    hl = _ass_color(style.get("highlight_color", "#FFE14D"))
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Direk,{font},{size},{color},{hl},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,"
+        f"{align},80,80,{margin_v},1",
+        f"Style: Hook,{font},{int(size * 1.25)},{hl},{color},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,2,"
+        f"5,80,80,0,1",
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for i, c in enumerate(captions):
+        text = _case(str(c.get("text", "")).strip(), style.get("casing"))
+        if not text:
+            continue
+        text = text.replace("\n", " ").replace("{", "(").replace("}", ")")
+        st = "Hook" if c.get("hook") else "Direk"
+        pop = r"{\fscx85\fscy85\t(0,120,\fscx100\fscy100)}"
+        lines.append(f"Dialogue: 0,{_ts(c['start'])},{_ts(c['end'])},{st},,0,0,0,,{pop}{text}")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> list[dict]:
+    """Split a segment's caption into short punchy chunks across its duration."""
+    words = text.split()
+    if not words:
+        return []
+    chunks = [" ".join(words[i:i + words_per]) for i in range(0, len(words), words_per)]
+    span = (end - start) / len(chunks)
+    return [{"start": start + i * span, "end": start + (i + 1) * span, "text": c} for i, c in enumerate(chunks)]
+
+
+# ------------------------------------------------------------------ render
+
+def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out: Path,
+           music_dir: Path | None = None, music_mood: str = "", watermark: str = "") -> dict:
+    """Cut per EDL, normalise to 1080x1920, burn styled captions, add music bed."""
+    work.mkdir(parents=True, exist_ok=True)
+    parts, captions, t = [], [], 0.0
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+          f"setsar=1,fps={FPS},format=yuv420p")
+    for i, seg in enumerate(edl):
+        src = clips.get(seg["clip"])
+        if not src:
+            continue
+        info = probe(src)
+        start = max(0.0, float(seg.get("start", 0)))
+        end = min(float(seg.get("end", start + 2)), info["duration"] or start + 2)
+        if end - start < 0.3:
+            continue
+        dur = end - start
+        part = work / f"part_{i:02d}.mp4"
+        cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src)]
+        if not info["has_audio"]:
+            cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        cmd += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
+                "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest", str(part)]
+        run(cmd)
+        real = probe(part)["duration"] or dur
+        captions += [dict(c, hook=(i == 0)) for c in chunk_caption(seg.get("caption", ""), t, t + real,
+                                                                   3 if i == 0 else 4)]
+        parts.append(part)
+        t += real
+    if not parts:
+        raise RuntimeError("Nothing to render: the edit list had no usable segments.")
+
+    listfile = work / "concat.txt"
+    listfile.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    joined = work / "joined.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listfile),
+         "-c", "copy", str(joined)])
+
+    ass = work / "captions.ass"
+    write_ass(captions, style, ass)
+    track = pick_music(music_dir, music_mood)
+    vfilter = f"ass={ass.as_posix()}"
+    if watermark:
+        vfilter += (f",drawtext=text='{watermark}':fontcolor=white@0.8:fontsize=34:"
+                    f"x=(w-text_w)/2:y=h-110")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined)]
+    if track:
+        cmd += ["-stream_loop", "-1", "-i", str(track)]
+        afilter = ("[0:a]volume=1.0[v];[1:a]volume=0.12,afade=t=out:st=" f"{max(0, t - 1.5):.2f}:d=1.5[m];"
+                   "[v][m]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:TP=-1.5[a]")
+        cmd += ["-filter_complex", f"[0:v]{vfilter}[vo];{afilter}", "-map", "[vo]", "-map", "[a]"]
+    else:
+        cmd += ["-vf", vfilter, "-af", "loudnorm=I=-14:TP=-1.5"]
+    cmd += ["-t", f"{t:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+    run(cmd)
+    return {"duration": round(t, 2), "captions": captions, "music": track.name if track else None}
+
+
+def pick_music(music_dir: Path | None, mood: str) -> Path | None:
+    if not music_dir or not music_dir.exists():
+        return None
+    tracks = sorted([p for p in music_dir.iterdir() if p.suffix.lower() in (".mp3", ".m4a", ".wav")])
+    if not tracks:
+        return None
+    mood = (mood or "").lower()
+    for p in tracks:
+        if any(w and w in p.stem.lower() for w in mood.replace(",", " ").split()):
+            return p
+    return random.choice(tracks)
+
+
+def ffmpeg_ok() -> bool:
+    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
