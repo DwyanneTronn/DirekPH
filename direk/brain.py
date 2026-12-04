@@ -101,10 +101,16 @@ INTERVIEW_RULES = (
 )
 
 
-def interview(messages: list[dict], profile: dict, context: dict) -> dict:
-    """messages: chat so far [{role, content}]. Returns {reply} or {plan}."""
+def interview(messages: list[dict], profile: dict, context: dict, force: bool = False) -> dict:
+    """messages: chat so far [{role, content}]. Returns {reply} or {plan}.
+
+    force=True asks for the final plan now (used after a voice interview).
+    """
     if ai.MOCK:
-        return demo_interview(messages, context)
+        return demo_interview(messages, context, force)
+    if force:
+        messages = messages + [{"role": "user", "content":
+                                "That's everything. Give me the final plan now as the ```json block."}]
     sys = (VOICE + "\n" + INTERVIEW_RULES + "\nCreator profile: " + json.dumps(profile, ensure_ascii=False)
            + "\nContext (trend remix / sponsor brief): " + json.dumps(context, ensure_ascii=False))
     text = ai.chat([{"role": "system", "content": sys}] + messages, model=ai.FAST_MODEL)
@@ -114,6 +120,17 @@ def interview(messages: list[dict], profile: dict, context: dict) -> dict:
         except ai.AIError:
             pass
     return {"reply": text.strip()}
+
+
+def voice_instructions(profile: dict, context: dict) -> str:
+    """System prompt for the Grok Voice interview (spoken, so no JSON)."""
+    return (VOICE + "\nYou are speaking out loud. Keep every turn to one or two short sentences. "
+            "Run a quick pre-shoot interview: ask ONE question at a time, max 5 questions: what today's "
+            "video is about, the vibe, who it's for, must-have moments, and length (15, 30 or 60 seconds). "
+            "If a trend remix or sponsor is in context, build around it. When you have enough, say a "
+            "one-line summary of the video and tell them to tap 'Make my shot list'. Never read out JSON."
+            "\nCreator profile: " + json.dumps(profile, ensure_ascii=False)
+            + "\nContext (trend remix / sponsor brief): " + json.dumps(context, ensure_ascii=False))
 
 
 # ---------------------------------------------------------------- 4. sponsor
@@ -138,10 +155,13 @@ def sponsor_fit(brief: str, profile: dict) -> dict:
 
 # ---------------------------------------------------------------- 5. edit list
 
-def edit_list(plan: dict, profile: dict, clips: list[dict]) -> list[dict]:
-    """clips: [{name, duration, transcript_segments, frames: [Path]}] -> EDL."""
+def edit_list(plan: dict, profile: dict, clips: list[dict], avoid_hooks: list[dict] | None = None) -> list[dict]:
+    """clips: [{name, duration, transcript_segments, frames: [Path]}] -> EDL.
+
+    avoid_hooks: earlier hook segments ({clip,start,end}) to steer away from ("New hook").
+    """
     if ai.MOCK:
-        return demo_edl(plan, profile, clips)
+        return demo_edl(plan, profile, clips, len(avoid_hooks or []))
     target = int(plan.get("length_seconds") or 30)
     content = [{"type": "text", "text": (
         "You are editing a vertical reel. Plan:\n" + json.dumps(plan, ensure_ascii=False) +
@@ -152,6 +172,9 @@ def edit_list(plan: dict, profile: dict, clips: list[dict]) -> list[dict]:
         "language mix and casing. Return JSON: "
         '{"segments": [{"clip": "<file name>", "start": 0.0, "end": 2.0, "purpose": "hook|story|payoff|sponsor|outro", '
         '"caption": "..."}]}\nClips follow (keyframe filenames include the timestamp in seconds):')}]
+    if avoid_hooks:
+        content[0]["text"] += ("\nThe creator wants a DIFFERENT hook. Do not open with any of these moments: "
+                               + json.dumps(avoid_hooks, ensure_ascii=False))
     for c in clips:
         content.append({"type": "text", "text":
                         f"\n--- {c['name']} ({c['duration']:.1f}s). Speech: "
@@ -211,9 +234,9 @@ DEMO_QUESTIONS = [
 ]
 
 
-def demo_interview(messages: list[dict], context: dict) -> dict:
+def demo_interview(messages: list[dict], context: dict, force: bool = False) -> dict:
     answers = [m for m in messages if m["role"] == "user"]
-    if len(answers) < len(DEMO_QUESTIONS):
+    if len(answers) < len(DEMO_QUESTIONS) and not force:
         return {"reply": DEMO_QUESTIONS[len(answers)]}
     topic = answers[0]["content"] if answers else "café day"
     sponsor = (context or {}).get("sponsor") or None
@@ -255,12 +278,13 @@ def demo_sponsor() -> dict:
     }
 
 
-def demo_edl(plan: dict, profile: dict, clips: list[dict]) -> list[dict]:
+def demo_edl(plan: dict, profile: dict, clips: list[dict], variant: int = 0) -> list[dict]:
     target = float(plan.get("length_seconds") or 30)
     shot = float(profile.get("avg_shot_seconds") or 2.0)
     lines = plan.get("caption_lines") or [plan.get("hook", "")]
     segs, t, i = [], 0.0, 0
     offsets = {c["name"]: 0.0 for c in clips}
+    clips = clips[variant % len(clips):] + clips[:variant % len(clips)]   # "New hook": open on another clip
     while t < target and i < 60:
         c = clips[i % len(clips)]
         start = offsets[c["name"]]

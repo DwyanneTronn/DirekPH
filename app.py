@@ -22,19 +22,66 @@ def _load_env():
 
 _load_env()
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+# Homebrew's default ffmpeg has no libass (needed to burn captions); prefer ffmpeg-full when present.
+for _bin in ("/usr/local/opt/ffmpeg-full/bin", "/opt/homebrew/opt/ffmpeg-full/bin"):
+    if Path(_bin, "ffmpeg").exists():
+        os.environ["PATH"] = _bin + os.pathsep + os.environ.get("PATH", "")
+        break
+
+import asyncio  # noqa: E402
+import socket  # noqa: E402
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from direk import ai, brain, media  # noqa: E402
+from direk import ai, brain, media, studio  # noqa: E402
 
 DATA = ROOT / "data" / "demo"          # one local user for the MVP
 DATA.mkdir(parents=True, exist_ok=True)
 MUSIC = ROOT / "music"
 KEEP_RAW = os.getenv("DIREK_KEEP_RAW", "0") == "1"
 
+WEB = ROOT / "web" / "dist"             # built React app (cd web && npm run build)
+SESSIONS = studio.Sessions(DATA / "sessions")
+WAITLIST = studio.Waitlist(ROOT / "data" / "direk.db")
+PORT = int(os.getenv("PORT", "8000"))
+
 app = FastAPI(title="Direk")
+
+
+def lan_ip() -> str:
+    """This laptop's address on the Wi-Fi, so the phone can reach the studio."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))        # no packet is sent; just picks the outbound interface
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+@app.on_event("startup")
+def banner():
+    url = f"http://{lan_ip()}:{PORT}"
+    print("\n  Direk is live")
+    print(f"  Laptop:  http://localhost:{PORT}")
+    print(f"  Phone:   {url}   (same Wi-Fi; server must run with --host 0.0.0.0)")
+    print(f"  Mode:    {'DEMO (no Grok key or DIREK_MOCK=1)' if ai.MOCK else 'Grok ' + ai.MODEL}")
+    if not media.captions_ok():
+        print("  ! ffmpeg has no libass, so captions cannot be burned in: brew install ffmpeg-full")
+    if not WEB.exists():
+        print("  ! web/dist missing: run  cd web && npm install && npm run build")
+    try:
+        import qrcode
+        qr = qrcode.QRCode(border=1)
+        qr.add_data(url)
+        qr.print_ascii(invert=True)
+    except Exception:
+        pass
+    print(flush=True)
 
 
 def save(name: str, obj):
@@ -85,6 +132,7 @@ def _analyse(video: Path, frames_dir: Path) -> dict:
 @app.get("/api/status")
 def status():
     return {"mock": ai.MOCK, "model": ai.MODEL, "ffmpeg": media.ffmpeg_ok(),
+            "lan_url": f"http://{lan_ip()}:{PORT}",
             "profile": load("profile.json"), "context": load("context.json", {}),
             "plan": load("plan.json"), "usage": ai.USAGE}
 
@@ -148,8 +196,8 @@ class ChatReq(BaseModel):
 
 
 @app.post("/api/interview")
-def interview(req: ChatReq):
-    res = brain.interview(req.messages, load("profile.json", brain.demo_style()), load("context.json", {}))
+def interview(req: ChatReq, force: bool = False):
+    res = brain.interview(req.messages, load("profile.json", brain.demo_style()), load("context.json", {}), force)
     if "plan" in res:
         save("plan.json", res["plan"])
     return res
@@ -209,4 +257,162 @@ def _srt(caps: list[dict]) -> str:
                      for i, c in enumerate(caps, 1))
 
 
-app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
+# ------------------------------------------------------------------ studio
+
+@app.post("/api/demo/profile")
+def demo_profile():
+    """Demo mode: load the saved brand profile (edit demo_profile.json to make it yours)."""
+    return save("profile.json", json.loads((ROOT / "demo_profile.json").read_text()))
+
+
+@app.post("/api/voice/token")
+def voice_token():
+    if ai.MOCK:
+        raise HTTPException(400, "Voice needs XAI_API_KEY (demo mode is on). Using text chat.")
+    tok = ai.voice_client_secret()
+    tok["instructions"] = brain.voice_instructions(load("profile.json", brain.demo_style()), load("context.json", {}))
+    return tok
+
+
+class SessionReq(BaseModel):
+    demo: bool = False
+
+
+@app.post("/api/sessions")
+def new_session(req: SessionReq):
+    studio.ANALYSIS_CACHE.clear()
+    sid = SESSIONS.create(req.demo)
+    return {"id": sid, "upload_url": f"http://{lan_ip()}:{PORT}/upload/{sid}"}
+
+
+def _session(sid: str) -> dict:
+    try:
+        return SESSIONS.meta(sid)
+    except KeyError:
+        raise HTTPException(404, "This shoot session ended. Scan the new QR code on the laptop.")
+
+
+@app.get("/api/sessions/{sid}/clips")
+def session_clips(sid: str):
+    meta = _session(sid)
+    return {"demo": meta.get("demo", False), "clips": SESSIONS.clips(sid)}
+
+
+@app.post("/api/sessions/{sid}/clips")
+def upload_clips(sid: str, files: list[UploadFile] = File(...)):
+    _session(sid)
+    try:
+        added = [SESSIONS.add_clip(sid, f.filename or "clip.mp4", f.file) for f in files]
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"added": added, "clips": SESSIONS.clips(sid)}
+
+
+@app.delete("/api/sessions/{sid}/clips/{name}")
+def delete_clip(sid: str, name: str):
+    _session(sid)
+    SESSIONS.delete_clip(sid, name)
+    return {"clips": SESSIONS.clips(sid)}
+
+
+@app.get("/sessions/{sid}/{name}")
+def session_file(sid: str, name: str):
+    try:
+        folder = (SESSIONS.dir(sid) / "clips").resolve()
+    except KeyError:
+        raise HTTPException(404)
+    p = (folder / name).resolve()
+    if p.parent != folder or not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+class RenderReq(BaseModel):
+    watermark: str = ""
+    new_hook_from: str | None = None      # job id whose hook we should avoid
+
+
+@app.post("/api/sessions/{sid}/render")
+def render(sid: str, req: RenderReq):
+    _session(sid)
+    plan = load("plan.json")
+    if not plan:
+        raise HTTPException(400, "Finish the Plan step first so Direk knows the story.")
+    avoid = []
+    if req.new_hook_from:
+        prev = studio.JOBS.get(req.new_hook_from)
+        avoid = (prev.result or {}).get("avoid_hooks", []) if prev else []
+    job = studio.start_render(sid, SESSIONS, DATA, MUSIC, plan, load("profile.json", brain.demo_style()),
+                              avoid, req.watermark)
+    return {"job": job.id}
+
+
+@app.get("/api/jobs/{jid}/events")
+async def job_events(jid: str, request: Request):
+    """Server-sent events: the director's log, then a final 'result' or 'error' event."""
+    job = studio.JOBS.get(jid)
+    if not job:
+        raise HTTPException(404)
+
+    async def stream():
+        sent = 0
+        while True:
+            while sent < len(job.events):
+                yield f"data: {json.dumps(job.events[sent], ensure_ascii=False)}\n\n"
+                sent += 1
+            if job.result:
+                yield f"event: result\ndata: {json.dumps(job.result, ensure_ascii=False)}\n\n"
+                return
+            if job.error:
+                yield f"event: failed\ndata: {json.dumps({'error': job.error})}\n\n"
+                return
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(0.3)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/jobs/{jid}/cover")
+def cover(jid: str):
+    job = studio.JOBS.get(jid)
+    if not job or not job.result:
+        raise HTTPException(404, "Render the reel first.")
+    return studio.make_cover(job, load("profile.json", brain.demo_style()), load("plan.json", {}))
+
+
+class WaitReq(BaseModel):
+    name: str
+    handle: str
+    content_type: str = ""
+
+
+@app.post("/api/waitlist")
+def join_waitlist(req: WaitReq):
+    if len(req.name.strip()) < 2 or len(req.handle.strip()) < 2:
+        raise HTTPException(400, "Add your name and your handle.")
+    return {"ok": True, "count": WAITLIST.add(req.name, req.handle, req.content_type)}
+
+
+@app.get("/api/waitlist/count")
+def waitlist_count():
+    return {"count": WAITLIST.count()}
+
+
+# ------------------------------------------------------------------ pages
+
+def _spa():
+    index = WEB / "index.html"
+    if not index.exists():
+        return HTMLResponse("<h1>Build the web app first</h1><pre>cd web && npm install && npm run build</pre>"
+                            "<p>The original UI is at <a href='/classic/'>/classic/</a>.</p>", 503)
+    return FileResponse(index)
+
+
+for _path in ("/", "/studio", "/upload/{sid}", "/waitlist/qr"):
+    app.add_api_route(_path, _spa, methods=["GET"], include_in_schema=False)
+
+app.mount("/classic", StaticFiles(directory=ROOT / "static", html=True), name="classic")
+if WEB.exists():
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

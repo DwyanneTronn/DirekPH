@@ -1,0 +1,31 @@
+{
+  "summary": "Chill Katipunan student vlogger: cozy cafés, quick cuts, deadpan Taglish captions",
+  "caption_style": {
+    "font_feel": "bold",
+    "size": "medium",
+    "position": "center",
+    "casing": "lower",
+    "color": "#FFFFFF",
+    "highlight_color": "#FFD23F",
+    "emoji_use": "some"
+  },
+  "avg_shot_seconds": 1.6,
+  "hook_pattern": "Opens on the food or a POV shot with a one-line question caption",
+  "music_mood": "chill lofi",
+  "tone_of_voice": "deadpan, self-aware, a little kilig",
+  "language_mix": {
+    "english": 0.55,
+    "tagalog": 0.45
+  },
+  "signature_moves": [
+    "'rate ko 'to' score at the end",
+    "slow-mo first bite",
+    "jeep/LRT commute b-roll"
+  ],
+  "never_do": [
+    "shouting hooks",
+    "fake reactions",
+    "long intros"
+  ],
+  "_demo": true
+}

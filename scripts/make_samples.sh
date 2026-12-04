@@ -3,6 +3,8 @@
 # demo runs before you have real footage. Replace samples/ with your own clips.
 set -e
 cd "$(dirname "$0")/.."
+# drawtext needs freetype: use ffmpeg-full if installed
+for b in /usr/local/opt/ffmpeg-full/bin /opt/homebrew/opt/ffmpeg-full/bin; do [ -x "$b/ffmpeg" ] && export PATH="$b:$PATH" && break; done
 mkdir -p samples/clips samples/past music
 mk() { # name colour seconds label
   ffmpeg -y -v error -f lavfi -i "color=c=$2:s=720x1280:d=$3,format=yuv420p" \

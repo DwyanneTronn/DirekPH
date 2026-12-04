@@ -144,7 +144,63 @@ def transcribe(audio: Path) -> dict:
                 d = r.json()
                 segs = [{"start": float(s.get("start", 0)), "end": float(s.get("end", 0)),
                          "text": s.get("text", "").strip()} for s in d.get("segments", []) or []]
+                if not segs and d.get("words"):          # Grok /v1/stt returns words, not segments
+                    segs = words_to_segments(d["words"])
                 return {"text": d.get("text", ""), "segments": segs}
         except httpx.HTTPError:
             continue
     return {"text": "", "segments": []}
+
+
+def words_to_segments(words: list[dict], max_gap: float = 0.6, max_words: int = 10) -> list[dict]:
+    """Group word timestamps ({text,start,end}) into caption-sized segments."""
+    segs, cur = [], []
+    for w in words:
+        if cur and (float(w["start"]) - float(cur[-1]["end"]) > max_gap or len(cur) >= max_words):
+            segs.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        segs.append(cur)
+    return [{"start": float(s[0]["start"]), "end": float(s[-1]["end"]),
+             "text": " ".join(w["text"].strip() for w in s).strip()} for s in segs]
+
+
+# ---------------------------------------------------------------- image + voice
+
+IMAGE_MODEL = os.getenv("XAI_IMAGE_MODEL", "grok-imagine-image-2.0")
+VOICE_MODEL = os.getenv("XAI_VOICE_MODEL", "grok-voice-latest")
+
+
+def generate_image(prompt: str, aspect_ratio: str = "9:16") -> bytes:
+    """Grok Imagine. Returns image bytes (JPEG/PNG)."""
+    body = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "aspect_ratio": aspect_ratio,
+            "response_format": "b64_json"}
+    try:
+        r = httpx.post(f"{XAI_BASE}/images/generations", headers=_headers(), json=body, timeout=180)
+    except httpx.HTTPError as e:
+        raise AIError(f"Could not reach Grok Imagine: {e}") from e
+    if r.status_code != 200:
+        raise AIError(f"Grok Imagine returned {r.status_code}: {r.text[:300]}")
+    item = (r.json().get("data") or [{}])[0]
+    if item.get("b64_json"):
+        return base64.b64decode(item["b64_json"])
+    if item.get("url"):
+        return httpx.get(item["url"], timeout=60).content
+    raise AIError("Grok Imagine returned no image")
+
+
+def voice_client_secret(seconds: int = 600) -> dict:
+    """Short-lived token so the browser can open the Grok Voice realtime socket directly."""
+    try:
+        r = httpx.post(f"{XAI_BASE}/realtime/client_secrets", headers=_headers(),
+                       json={"expires_after": {"seconds": seconds}}, timeout=20)
+    except httpx.HTTPError as e:
+        raise AIError(f"Could not reach Grok Voice: {e}") from e
+    if r.status_code != 200:
+        raise AIError(f"Grok Voice token returned {r.status_code}: {r.text[:300]}")
+    d = r.json()
+    value = d.get("value") or (d.get("client_secret") or {}).get("value")
+    if not value:
+        raise AIError("Grok Voice returned no token")
+    return {"value": value, "expires_at": d.get("expires_at"), "model": VOICE_MODEL}

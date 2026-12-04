@@ -121,8 +121,12 @@ def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> li
 # ------------------------------------------------------------------ render
 
 def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out: Path,
-           music_dir: Path | None = None, music_mood: str = "", watermark: str = "") -> dict:
-    """Cut per EDL, normalise to 1080x1920, burn styled captions, add music bed."""
+           music_dir: Path | None = None, music_mood: str = "", watermark: str = "", log=None) -> dict:
+    """Cut per EDL, normalise to 1080x1920, burn styled captions, add music bed.
+
+    log: optional callable(str) that receives human-readable progress lines.
+    """
+    log = log or (lambda _msg: None)
     work.mkdir(parents=True, exist_ok=True)
     parts, captions, t = [], [], 0.0
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
@@ -137,6 +141,7 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
         if end - start < 0.3:
             continue
         dur = end - start
+        log(f"Cutting shot {i + 1}/{len(edl)}: {seg['clip']} {start:.1f}s to {end:.1f}s")
         part = work / f"part_{i:02d}.mp4"
         cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src)]
         if not info["has_audio"]:
@@ -161,7 +166,12 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
 
     ass = work / "captions.ass"
     write_ass(captions, style, ass)
+    log(f"Captions styled: {len([c for c in captions if c['text']])} lines, "
+        f"{style.get('font_feel', 'bold')} / {style.get('casing', 'sentence')} case / "
+        f"{style.get('position', 'center')}, highlight {style.get('highlight_color', '#FFE14D')}")
     track = pick_music(music_dir, music_mood)
+    log(f"Music bed: {track.name} at 12% under your voice" if track else "No music in ./music, keeping original audio")
+    log("Burning captions, mixing audio, loudness to -14 LUFS")
     vfilter = f"ass={ass.as_posix()}"
     if watermark:
         vfilter += (f",drawtext=text='{watermark}':fontcolor=white@0.8:fontsize=34:"
@@ -195,3 +205,9 @@ def pick_music(music_dir: Path | None, mood: str) -> Path | None:
 
 def ffmpeg_ok() -> bool:
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def captions_ok() -> bool:
+    """True if this ffmpeg can burn ASS captions (needs libass)."""
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    return " ass " in p.stdout
