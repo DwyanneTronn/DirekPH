@@ -8,6 +8,7 @@ const Upload = lazy(() => import('./pages/Upload'))
 const Team = lazy(() => import('./pages/Team'))
 const WaitlistQr = lazy(() => import('./pages/WaitlistQr'))
 const Pitch = lazy(() => import('./pages/Pitch'))
+const Brand = lazy(() => import('./pages/Brand'))
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="/team" element={<Team />} />
         <Route path="/waitlist/qr" element={<WaitlistQr />} />
         <Route path="/pitch" element={<Pitch />} />
+        <Route path="/brand" element={<Brand />} />
         <Route path="*" element={<Landing />} />
       </Routes>
     </Suspense>

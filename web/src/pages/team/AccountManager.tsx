@@ -90,7 +90,7 @@ export default function AccountManager() {
                 {res.deliverables.map((d, i) => (
                   <li key={d.item}>
                     <label className="flex cursor-pointer items-start gap-3 rounded-lg p-1.5 text-sm hover:bg-surface-2">
-                      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#c65a3a]" checked={done.includes(i)}
+                      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#b04c2f]" checked={done.includes(i)}
                         onChange={() => setDone(done.includes(i) ? done.filter((x) => x !== i) : [...done, i])} />
                       <span className={`flex-1 ${done.includes(i) ? 'text-muted line-through' : ''}`}>{d.item}</span>
                       <span className="font-mono text-xs text-muted">{d.due}</span>

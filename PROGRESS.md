@@ -133,3 +133,10 @@ DONE:
 - README rewritten for the current app: setup (5 commands), demo mode with measured timings, every page, Grok features, tests, troubleshooting, file map.
 - 3-minute demo script as a timed table (what to say, what to click), from /pitch through the studio to /team and /waitlist/qr, with a Wi-Fi fallback.
 - Checked every claim against the code. Removed the stale libass/ffmpeg-full advice (captions are Pillow overlays now). API calls: 0.
+
+## Extra · Branding (05:05)
+DONE:
+- BRANDING.md: design principles with sources, 3 cream brand kits (A Kape't Gatas in use, B Golden hour Manila, C Banig), fonts, contrast ratios, a recommendation and a logo idea.
+- /brand renders each kit in its own colours and fonts (Instrument Serif, Bricolage Grotesque and DM Serif Display added via Fontsource and lazy-loaded, so only /brand loads them).
+- Accessibility fix found while measuring: paper text on terracotta buttons was 4.0:1 (fails AA). Terracotta changed from #C65A3A to #B04C2F (5.0:1) across the app and /classic. Kit C's clay is darkened the same way.
+- e2e/brand.spec.ts (3 kits, no gradients). 6/6 tests pass. Screenshots: screenshots/final-*.png and brand-*.png. API calls: 0.

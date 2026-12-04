@@ -310,7 +310,7 @@ function PlanView({ plan, onRedo, next }: { plan: Plan; onRedo: () => void; next
             return (
               <motion.li key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
                 <label className={`flex h-full cursor-pointer gap-3 rounded-xl border p-3.5 transition ${on ? 'border-ochre/50 bg-amber/5' : 'border-line bg-surface hover:border-ink/30'}`}>
-                  <input type="checkbox" checked={on} onChange={() => toggle(i)} className="mt-1 h-4 w-4 accent-[#c65a3a]" />
+                  <input type="checkbox" checked={on} onChange={() => toggle(i)} className="mt-1 h-4 w-4 accent-[#b04c2f]" />
                   <span className="text-sm">
                     <span className="font-mono text-[10px] text-muted">SHOT {String(i + 1).padStart(2, '0')}{s.seconds ? ` · ${s.seconds}s` : ''}</span>
                     <span className={`mt-0.5 block font-medium ${on ? 'text-ink/50 line-through' : ''}`}>{s.shot}</span>
