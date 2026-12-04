@@ -32,7 +32,7 @@ import asyncio  # noqa: E402
 import socket  # noqa: E402
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile  # noqa: E402
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
@@ -244,7 +244,7 @@ def files(job: str, name: str):
 
 @app.post("/api/reset")
 def reset():
-    for n in ("profile.json", "plan.json", "context.json", "trends.json", "sponsor.json"):
+    for n in ("profile.json", "plan.json", "context.json", "trends.json", "sponsor.json", "social.json"):
         (DATA / n).unlink(missing_ok=True)
     return {"ok": True}
 
@@ -399,6 +399,46 @@ def join_waitlist(req: WaitReq):
 @app.get("/api/waitlist/count")
 def waitlist_count():
     return {"count": WAITLIST.count()}
+
+
+# ------------------------------------------------------------------ PREVIEW team members (no real posting)
+
+def _manila_tomorrow() -> str:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    return (datetime.now(ZoneInfo("Asia/Manila")) + timedelta(days=1)).date().isoformat()
+
+
+@app.get("/api/team/social")
+def last_social_calendar():
+    cal = load("social.json")
+    if not cal:
+        raise HTTPException(404, "No calendar yet.")
+    return cal
+
+
+@app.post("/api/team/social")
+def social_calendar():
+    res = brain.social_calendar(load("profile.json", brain.demo_style()), load("plan.json"), _manila_tomorrow())
+    res["start"] = res.get("start") or _manila_tomorrow()
+    return save("social.json", res)
+
+
+@app.get("/api/team/social.csv")
+def social_csv():
+    import csv
+    import io
+    cal = load("social.json")
+    if not cal:
+        raise HTTPException(404, "Draft the calendar first.")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["date", "time (Manila)", "platform", "format", "idea", "caption", "hashtags"])
+    for p in cal.get("posts", []):
+        w.writerow([p.get("date"), p.get("time"), p.get("platform"), p.get("format"), p.get("idea"),
+                    p.get("caption"), " ".join(p.get("hashtags", []))])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",   # BOM: Excel reads Taglish/₱ right
+                    headers={"Content-Disposition": 'attachment; filename="direk-posting-calendar.csv"'})
 
 
 # ------------------------------------------------------------------ pages

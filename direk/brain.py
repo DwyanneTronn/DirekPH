@@ -297,3 +297,53 @@ def demo_edl(plan: dict, profile: dict, clips: list[dict], variant: int = 0) -> 
         t += end - start
         i += 1
     return segs
+
+
+# ================================================================ PREVIEW team members
+
+SOCIAL_SCHEMA = """{"posts": [{"date": "YYYY-MM-DD", "time": "19:30", "platform": "TikTok|Instagram Reels|Facebook Reels",
+  "format": "reel|carousel|story", "idea": "what the post is", "caption": "caption in the creator's voice",
+  "hashtags": ["#..."]}], "timing_note": "one line on why these times"}"""
+
+
+def social_calendar(profile: dict, plan: dict | None, start: str, days: int = 14) -> dict:
+    """PREVIEW Social Manager: a 2-week posting calendar. Nothing is posted anywhere."""
+    if ai.MOCK:
+        return demo_social(profile, plan, start, days)
+    return ai.chat_json(VOICE, (
+        f"Draft a {days}-day posting calendar starting {start} (Asia/Manila) for this creator. "
+        "8-10 posts, mixing reels with a few carousels/stories, spread so they never post twice a day. "
+        "Times in 24h Manila time; prefer common Filipino engagement windows (lunch 11:30-13:00, "
+        "evening 19:00-22:00, weekend mornings) and say in timing_note that these are general patterns, "
+        "not the creator's own analytics. Captions in their language mix and casing; 3-6 hashtags each, "
+        "mixing broad PH tags with niche ones. If a plan is given, the first post is that video.\n"
+        f"Profile: {json.dumps(profile, ensure_ascii=False)}\nPlan: {json.dumps(plan or {}, ensure_ascii=False)}\n"
+        f"Return JSON: {SOCIAL_SCHEMA}"))
+
+
+def demo_social(profile: dict, plan: dict | None, start: str, days: int = 14) -> dict:
+    from datetime import date, timedelta
+    d0 = date.fromisoformat(start)
+    slots = [(0, "19:30", "TikTok", "reel"), (1, "12:00", "Instagram Reels", "story"), (2, "20:00", "TikTok", "reel"),
+             (4, "19:00", "Instagram Reels", "carousel"), (5, "09:30", "TikTok", "reel"), (7, "20:30", "TikTok", "reel"),
+             (8, "12:15", "Facebook Reels", "reel"), (10, "19:30", "Instagram Reels", "carousel"),
+             (12, "10:00", "TikTok", "reel"), (13, "20:00", "TikTok", "reel")]
+    ideas = [
+        (plan or {}).get("title") or "₱100 budget food crawl",
+        "behind the scenes: how I plan a shoot", "silent study date (pero may kape)",
+        "rate ko 'to: 3 cafés along Katipunan", "pov: last jeep home + midnight merienda",
+        "₱100 challenge part 2: Maginhawa edition", "reply to comments: your café recs, tested",
+        "my 5 go-to orders, ranked", "day in my life: thesis week", "monthly recap: best bites",
+    ]
+    lower = (profile.get("caption_style") or {}).get("casing") == "lower"
+    posts = []
+    for (off, t, plat, fmt), idea in zip(slots, ideas, strict=False):
+        if off >= days:
+            break
+        cap = f"{idea} — rate ko 'to sa dulo 👀"
+        posts.append({"date": (d0 + timedelta(days=off)).isoformat(), "time": t, "platform": plat, "format": fmt,
+                      "idea": idea, "caption": cap.lower() if lower else cap,
+                      "hashtags": ["#foodtiktokph", "#manilaeats", "#katipunan", "#budgetfoodph", "#dayinmylife"][: 3 + off % 3]})
+    return {"posts": posts, "_demo": True,
+            "timing_note": "Demo answer. Times follow common Filipino engagement windows (lunch, 7-10pm, weekend "
+                           "mornings), not your own analytics."}

@@ -5,6 +5,7 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './e2e',
   timeout: 240_000,
+  workers: 1,             // tests share one server and one creator's data, so run them in order
   reporter: [['list']],
   use: {
     baseURL: process.env.BASE_URL || 'http://localhost:8000',

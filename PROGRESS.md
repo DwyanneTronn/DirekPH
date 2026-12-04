@@ -58,3 +58,17 @@ DONE:
   - Editor logs hook, cuts, captions, music and the finished reel.
 - Nothing is invented: every line comes from the pipeline, and the handoffs happen at the real stage boundaries.
 - e2e asserts both handoffs and the WRAPPED state; it passes in 41 s. Screenshots: screenshots/3-studio-edit-{desktop,mobile}.png. API calls: 0.
+
+## Task 4 · Social Manager (PREVIEW) (04:49)
+Plan:
+- brain.social_calendar: Grok drafts 8–10 posts over 14 days from the brand profile and today's plan. Demo mode returns a canned calendar, labelled as such.
+- API: POST/GET /api/team/social, plus GET /api/team/social.csv (UTF-8 with BOM so Excel shows ₱ and emoji correctly).
+- New /team page hosts all three PREVIEW members. Social Manager shows a 14-day grid with a post detail panel.
+
+DONE:
+- Calendar starts tomorrow, Manila time. The first post is today's planned video.
+- The timing note says the times are general PH engagement windows, not the creator's own analytics (no fake data).
+- The UI says Preview and "doesn't post for you yet". Nothing is posted anywhere.
+- New e2e test e2e/team.spec.ts checks the draft and the CSV header and row count.
+- Playwright now runs tests one at a time (workers: 1), because tests share one server's data.
+- Screenshots: screenshots/4-team-*.png. API calls: 0 (a real run is 1 Grok text call per draft).
