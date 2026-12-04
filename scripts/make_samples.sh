@@ -3,14 +3,15 @@
 # demo runs before you have real footage. Replace samples/ with your own clips.
 set -e
 cd "$(dirname "$0")/.."
-# drawtext needs freetype: use ffmpeg-full if installed
-for b in /usr/local/opt/ffmpeg-full/bin /opt/homebrew/opt/ffmpeg-full/bin; do [ -x "$b/ffmpeg" ] && export PATH="$b:$PATH" && break; done
 mkdir -p samples/clips samples/past music
-mk() { # name colour seconds label
-  ffmpeg -y -v error -f lavfi -i "color=c=$2:s=720x1280:d=$3,format=yuv420p" \
+PY=.venv/bin/python
+mk() { # name colour seconds label   (label drawn with Pillow, so no ffmpeg drawtext needed)
+  $PY -c "import sys; from pathlib import Path; from direk import media; media.text_png(sys.argv[2], Path(sys.argv[1]), media._font('bold', 120), '#FFFFFF80', 'top')" "$1.png" "$4"
+  ffmpeg -y -v error -f lavfi -i "color=c=$2:s=1080x1920:d=$3" -i "$1.png" \
     -f lavfi -i "sine=frequency=$((200 + RANDOM % 400)):duration=$3" \
-    -vf "drawtext=text='$4':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2" \
+    -filter_complex "[0:v][1:v]overlay=0:0,format=yuv420p[v]" -map "[v]" -map 2:a \
     -c:v libx264 -preset ultrafast -c:a aac -shortest "$1"
+  rm -f "$1.png"
 }
 mk samples/clips/01_walk_in.mp4  "#3b6e8f" 6 "walking in"
 mk samples/clips/02_menu.mp4     "#8f5a3b" 5 "menu board"

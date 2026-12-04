@@ -24,7 +24,7 @@ export default function WaitlistQr() {
           <Qr value={url} size={Math.min(440, typeof window !== 'undefined' ? window.innerWidth - 60 : 440)} />
         </div>
         <p className="mt-6 font-mono text-sm text-muted">{url.replace('/#waitlist', '')}</p>
-        {count !== null && <Eyebrow className="mt-6">{count} creators on the list</Eyebrow>}
+        {count !== null && <Eyebrow className="mt-6">{count} {count === 1 ? "creator" : "creators"} on the list</Eyebrow>}
       </div>
     </main>
   )

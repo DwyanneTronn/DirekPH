@@ -68,8 +68,8 @@ export default function Studio() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/"><Logo /></Link>
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest">
-          {demo && <span className="rounded-full bg-amber px-2.5 py-1 font-bold text-black">Demo · 10s clips</span>}
-          <span className={`rounded-full px-2.5 py-1 ${status.mock ? 'bg-white/10 text-muted' : 'bg-rec/15 text-rec'}`}>
+          {demo && <span className="rounded-full bg-amber px-2.5 py-1 font-bold text-black">Demo<span className="hidden sm:inline"> · 10s clips</span></span>}
+          <span className={`hidden rounded-full px-2.5 py-1 sm:inline ${status.mock ? 'bg-white/10 text-muted' : 'bg-rec/15 text-rec'}`}>
             {status.mock ? 'Offline answers' : `Grok live`}
           </span>
         </div>

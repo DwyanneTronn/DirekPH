@@ -56,20 +56,24 @@ class Sessions:
         if ext not in VIDEO_EXT:
             raise ValueError(f"{filename}: upload mp4 or mov videos.")
         clips = self.dir(sid) / "clips"
-        n = len([p for p in clips.iterdir() if p.suffix.lower() in VIDEO_EXT])
+        n = len([p for p in clips.iterdir() if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")])
         stem = "".join(ch for ch in Path(filename).stem[:24] if ch.isalnum() or ch in "-_") or "clip"
-        dest = clips / f"{n + 1:02d}_{stem}{ext}"
-        with dest.open("wb") as w:
+        final = clips / f"{n + 1:02d}_{stem}{'.mp4' if meta.get('demo') else ext}"
+        # Work under a temp name so the live clip list never shows a half-written clip or missing thumbnail.
+        tmp = clips / f".{final.stem}.upload{ext}"
+        with tmp.open("wb") as w:
             shutil.copyfileobj(fileobj, w)
         if meta.get("demo"):
-            capped = dest.with_name(dest.stem + "_10s.mp4")
-            media.run(["ffmpeg", "-y", "-v", "error", "-i", str(dest), "-t", f"{DEMO_CLIP_CAP}",
-                       "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(capped)])
-            dest.unlink()
-            dest = capped.rename(dest.with_suffix(".mp4"))
-        thumb = dest.with_suffix(".jpg")
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(dest), "-frames:v", "1",
-                        "-vf", "scale=270:-2", str(thumb)], capture_output=True)
+            capped = clips / f".{final.stem}.capped.mp4"
+            try:
+                media.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp), "-t", f"{DEMO_CLIP_CAP}",
+                           "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(capped)])
+            finally:
+                tmp.unlink(missing_ok=True)
+            tmp = capped
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(tmp), "-frames:v", "1",
+                        "-vf", "scale=270:-2", str(final.with_suffix(".jpg"))], capture_output=True)
+        dest = tmp.rename(final)
         return self._clip_info(sid, dest)
 
     def _clip_info(self, sid: str, p: Path) -> dict:
@@ -80,11 +84,11 @@ class Sessions:
     def clips(self, sid: str) -> list[dict]:
         self.meta(sid)
         folder = self.dir(sid) / "clips"
-        return [self._clip_info(sid, p) for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXT]
+        return [self._clip_info(sid, p) for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")]
 
     def clip_paths(self, sid: str) -> list[Path]:
         folder = self.dir(sid) / "clips"
-        return [p for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXT]
+        return [p for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")]
 
     def delete_clip(self, sid: str, name: str):
         p = (self.dir(sid) / "clips" / name)
@@ -102,6 +106,7 @@ class Job:
         self.result: dict | None = None
         self.error: str | None = None
         self.started = time.time()
+        self.hook_src: tuple[Path, float] | None = None     # raw clip + time of the hook, for the cover
 
     def log(self, msg: str, kind: str = "step"):
         self.events.append({"t": round(time.time() - self.started, 1), "kind": kind, "msg": msg})
@@ -166,11 +171,14 @@ def _render(job: Job, sid, sessions: Sessions, music, plan, profile, avoid_hooks
     if not edl:
         raise RuntimeError("Grok returned an empty edit. Try again or add more clips.")
     hook = edl[0]
+    src = {p.name: p for p in paths}.get(hook["clip"])
+    if src:
+        job.hook_src = (src, float(hook.get("start", 0)))
     job.log(f"Hook found at {mmss(float(hook.get('start', 0)))} in {hook['clip']}: \"{hook.get('caption', '')}\"", "hook")
     raw_total = sum(c["duration"] for c in clips)
-    used = sum(max(0.0, float(s.get("end", 0)) - float(s.get("start", 0))) for s in edl)
+    used = covered_seconds(edl)
     unused = max(0.0, raw_total - used)
-    job.log(f"Cut {unused:.1f}s of dead air and filler (keeping {used:.1f}s of {raw_total:.1f}s raw)", "cut")
+    job.log(f"Cut {unused:.1f}s of dead air and filler (kept {used:.1f}s of {raw_total:.1f}s raw footage)", "cut")
 
     out = job.work / "reel.mp4"
     result = media.render(edl, {p.name: p for p in paths}, profile.get("caption_style", {}), job.work / "tmp",
@@ -193,6 +201,22 @@ def _render(job: Job, sid, sessions: Sessions, music, plan, profile, avoid_hooks
         "avoid_hooks": avoid_hooks + [{"clip": hook["clip"], "start": hook.get("start"), "end": hook.get("end")}],
     }
     job.log(f"Reel ready: {result['duration']:.1f}s, rendered in {time.time() - t0:.0f}s", "done")
+
+
+def covered_seconds(edl: list[dict]) -> float:
+    """Seconds of raw footage the edit uses (overlapping or repeated ranges count once)."""
+    by_clip: dict[str, list[tuple[float, float]]] = {}
+    for seg in edl:
+        by_clip.setdefault(seg["clip"], []).append((float(seg.get("start", 0)), float(seg.get("end", 0))))
+    total = 0.0
+    for ranges in by_clip.values():
+        end_so_far = -1.0
+        for a, b in sorted(ranges):
+            a = max(a, end_so_far)
+            if b > a:
+                total += b - a
+            end_so_far = max(end_so_far, b)
+    return total
 
 
 def srt(caps: list[dict]) -> str:
@@ -222,14 +246,22 @@ def make_cover(job: Job, profile: dict, plan: dict) -> dict:
             return {"cover": f"/files/{job.id}/cover.jpg?{int(time.time())}", "source": "Grok Imagine"}
         except ai.AIError as e:
             job.log(f"Grok Imagine unavailable ({e}); using a frame from your hook instead", "error")
-    txt = job.work / "cover.txt"
-    txt.write_text(title.lower() if cap.get("casing") == "lower" else title)
-    color = (cap.get("highlight_color") or "#FFD23F").lstrip("#")
-    media.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.4", "-i", str(job.work / "reel.mp4"), "-frames:v", "1",
-               "-vf", f"eq=brightness=-0.08:saturation=1.2,drawbox=y=ih*0.62:w=iw:h=ih*0.2:color=black@0.45:t=fill,"
-                      f"drawtext=textfile={txt}:fontcolor=0x{color}:fontsize=78:x=(w-text_w)/2:y=h*0.69",
-               str(out)])
-    return {"cover": f"/files/{job.id}/cover.jpg?{int(time.time())}", "source": "hook frame (demo mode)"}
+    frame = job.work / "cover_frame.jpg"
+    # Use the raw hook moment (the reel already has captions burned in); fall back to the reel.
+    src, at = job.hook_src if job.hook_src and job.hook_src[0].exists() else (job.work / "reel.mp4", 0.0)
+    media.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at + 0.4:.2f}", "-i", str(src), "-frames:v", "1",
+               "-vf", f"scale={media.W}:{media.H}:force_original_aspect_ratio=increase,crop={media.W}:{media.H},"
+                      "eq=brightness=-0.1:saturation=1.25", str(frame)])
+    from PIL import Image
+    title_png = job.work / "cover_title.png"
+    text = title.lower() if cap.get("casing") == "lower" else title.upper() if cap.get("casing") == "upper" else title
+    media.text_png(text, title_png, media._font((cap.get("font_feel") or "bold").lower(), 112),
+                   cap.get("highlight_color") or "#FFD23F", "bottom", margin_v=-120, stroke=9)
+    base = Image.open(frame).convert("RGBA").resize((media.W, media.H))
+    Image.alpha_composite(base, Image.open(title_png)).convert("RGB").save(out, quality=92)
+    frame.unlink(missing_ok=True)
+    title_png.unlink(missing_ok=True)
+    return {"cover": f"/files/{job.id}/cover.jpg?{int(time.time())}", "source": "hook frame + title (no Grok key)"}
 
 
 # ------------------------------------------------------------------ waitlist

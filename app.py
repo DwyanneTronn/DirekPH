@@ -71,7 +71,7 @@ def banner():
     print(f"  Phone:   {url}   (same Wi-Fi; server must run with --host 0.0.0.0)")
     print(f"  Mode:    {'DEMO (no Grok key or DIREK_MOCK=1)' if ai.MOCK else 'Grok ' + ai.MODEL}")
     if not media.captions_ok():
-        print("  ! ffmpeg has no libass, so captions cannot be burned in: brew install ffmpeg-full")
+        print("  Captions: Pillow overlays (this ffmpeg has no libass; that's fine)")
     if not WEB.exists():
         print("  ! web/dist missing: run  cd web && npm install && npm run build")
     try:

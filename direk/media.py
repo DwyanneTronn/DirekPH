@@ -164,26 +164,43 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listfile),
          "-c", "copy", str(joined)])
 
-    ass = work / "captions.ass"
-    write_ass(captions, style, ass)
-    log(f"Captions styled: {len([c for c in captions if c['text']])} lines, "
-        f"{style.get('font_feel', 'bold')} / {style.get('casing', 'sentence')} case / "
-        f"{style.get('position', 'center')}, highlight {style.get('highlight_color', '#FFE14D')}")
+    use_ass = captions_ok()
     track = pick_music(music_dir, music_mood)
-    log(f"Music bed: {track.name} at 12% under your voice" if track else "No music in ./music, keeping original audio")
-    log("Burning captions, mixing audio, loudness to -14 LUFS")
-    vfilter = f"ass={ass.as_posix()}"
-    if watermark:
-        vfilter += (f",drawtext=text='{watermark}':fontcolor=white@0.8:fontsize=34:"
-                    f"x=(w-text_w)/2:y=h-110")
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined)]
     if track:
         cmd += ["-stream_loop", "-1", "-i", str(track)]
+    if use_ass:
+        ass = work / "captions.ass"
+        write_ass(captions, style, ass)
+        vfilter = f"[0:v]ass={ass.as_posix()}"
+        if watermark:
+            vfilter += (f",drawtext=text='{watermark}':fontcolor=white@0.8:fontsize=34:"
+                        f"x=(w-text_w)/2:y=h-110")
+        vfilter += "[vo]"
+    else:
+        # This ffmpeg can't burn ASS (no libass): render each caption to a PNG and overlay it in time.
+        overlays = caption_pngs(captions, style, work / "caps", watermark)
+        first = 2 if track else 1
+        for o in overlays:
+            cmd += ["-i", str(o["png"])]
+        chain, last = [], "0:v"
+        for i, o in enumerate(overlays):
+            enable = "" if o["start"] is None else f":enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+            chain.append(f"[{last}][{first + i}:v]overlay=0:0{enable}[c{i}]")
+            last = f"c{i}"
+        chain.append(f"[{last}]format=yuv420p[vo]")
+        vfilter = ";".join(chain)
+    log(f"Captions styled: {len([c for c in captions if c['text']])} lines, "
+        f"{style.get('font_feel', 'bold')} / {style.get('casing', 'sentence')} case / "
+        f"{style.get('position', 'center')}, highlight {style.get('highlight_color', '#FFE14D')}")
+    log(f"Music bed: {track.name} at 12% under your voice" if track else "No music in ./music, keeping original audio")
+    log("Burning captions, mixing audio, loudness to -14 LUFS")
+    if track:
         afilter = ("[0:a]volume=1.0[v];[1:a]volume=0.12,afade=t=out:st=" f"{max(0, t - 1.5):.2f}:d=1.5[m];"
                    "[v][m]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:TP=-1.5[a]")
-        cmd += ["-filter_complex", f"[0:v]{vfilter}[vo];{afilter}", "-map", "[vo]", "-map", "[a]"]
     else:
-        cmd += ["-vf", vfilter, "-af", "loudnorm=I=-14:TP=-1.5"]
+        afilter = "[0:a]loudnorm=I=-14:TP=-1.5[a]"
+    cmd += ["-filter_complex", f"{vfilter};{afilter}", "-map", "[vo]", "-map", "[a]"]
     cmd += ["-t", f"{t:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
     run(cmd)
@@ -211,3 +228,98 @@ def captions_ok() -> bool:
     """True if this ffmpeg can burn ASS captions (needs libass)."""
     p = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
     return " ass " in p.stdout
+
+
+# ------------------------------------------------------------------ captions without libass
+
+FONT_FILES = {   # macOS system fonts by caption feel; Pillow's default font if missing
+    "bold": ["/System/Library/Fonts/Supplemental/Arial Black.ttf", "/Library/Fonts/Arial Black.ttf"],
+    "playful": ["/System/Library/Fonts/Supplemental/Chalkboard.ttc", "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf"],
+    "elegant": ["/System/Library/Fonts/Supplemental/Didot.ttc", "/System/Library/Fonts/Supplemental/Georgia Bold.ttf"],
+    "handwritten": ["/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf", "/System/Library/Fonts/Supplemental/Chalkboard.ttc"],
+    "clean": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"],
+    "minimal": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"],
+}
+
+
+def _font(feel: str, size: int):
+    from PIL import ImageFont
+    for path in FONT_FILES.get(feel, []) + FONT_FILES["bold"] + FONT_FILES["clean"]:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
+
+
+def _supports(font, text: str) -> bool:
+    """False if the font would draw a missing-glyph box for any non-ASCII char (e.g. ₱ in Arial Black)."""
+    try:
+        tofu = font.getmask("\uffff").getbbox()
+        return all(font.getmask(ch).getbbox() != tofu for ch in set(text) if ord(ch) > 127 and not ch.isspace())
+    except Exception:
+        return True
+
+
+def _for_text(font, text: str):
+    if _supports(font, text):
+        return font
+    for path in FONT_FILES["clean"] + ["/System/Library/Fonts/Supplemental/Arial Unicode.ttf"]:
+        if Path(path).exists():
+            from PIL import ImageFont
+            alt = ImageFont.truetype(path, font.size)
+            if _supports(alt, text):
+                return alt
+    return font
+
+
+def _wrap(draw, text: str, font, max_w: int) -> list[str]:
+    lines, cur = [], ""
+    for w in text.split():
+        trial = f"{cur} {w}".strip()
+        if draw.textlength(trial, font=font) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = w
+    return lines + ([cur] if cur else [])
+
+
+def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: int = 0, stroke: int = 7):
+    """Full-frame transparent PNG with outlined, centred text."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    font = _for_text(font, text)
+    lines = _wrap(d, text, font, W - 160)
+    lh = int(font.size * 1.18)
+    block = lh * len(lines)
+    y = {"top": 260, "bottom": H - 360 - block}.get(y_anchor, (H - block) // 2) + margin_v
+    for ln in lines:
+        x = (W - d.textlength(ln, font=font)) / 2
+        d.text((x + 4, y + 6), ln, font=font, fill=(0, 0, 0, 110), stroke_width=stroke, stroke_fill=(0, 0, 0, 110))
+        d.text((x, y), ln, font=font, fill=color, stroke_width=stroke, stroke_fill="black")
+        y += lh
+    img.save(out)
+
+
+def caption_pngs(captions: list[dict], style: dict, out_dir: Path, watermark: str = "") -> list[dict]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    feel = (style.get("font_feel") or "bold").lower()
+    size = {"small": 62, "medium": 80, "large": 104}.get((style.get("size") or "medium").lower(), 80)
+    pos = (style.get("position") or "center").lower()
+    color = style.get("color") or "#FFFFFF"
+    hl = style.get("highlight_color") or "#FFE14D"
+    body, hook = _font(feel, size), _font(feel, int(size * 1.25))
+    res = []
+    for i, c in enumerate(captions):
+        text = _case(str(c.get("text", "")).strip(), style.get("casing"))
+        if not text:
+            continue
+        png = out_dir / f"cap_{i:03d}.png"
+        is_hook = c.get("hook")
+        text_png(text, png, hook if is_hook else body, hl if is_hook else color, "center" if is_hook else pos)
+        res.append({"png": png, "start": c["start"], "end": c["end"]})
+    if watermark:
+        png = out_dir / "watermark.png"
+        text_png(watermark, png, _font("clean", 34), "#FFFFFFCC", "bottom", margin_v=250, stroke=2)
+        res.append({"png": png, "start": None, "end": None})
+    return res

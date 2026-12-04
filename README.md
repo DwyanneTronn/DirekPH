@@ -21,13 +21,31 @@ cp .env.example .env           # paste your XAI_API_KEY from the Setup Bar
 # 4. Sample clips + music bed for testing
 ./scripts/make_samples.sh
 
-# 5. Run
-uvicorn app:app --reload --port 8000
+# 5. Run (builds the web app the first time, serves on your Wi-Fi)
+./scripts/run.sh
 ```
 
-Open http://localhost:8000 on your laptop. To use it on your phone, connect it to the same Wi-Fi, run with `--host 0.0.0.0`, and open `http://<laptop-ip>:8000`.
+Captions are burned in with libass. Homebrew's default `ffmpeg` no longer includes it, so install `brew install ffmpeg-full` (Direk uses it automatically). The server warns at startup if captions can't render.
 
-## The flow (5 tabs)
+At startup the terminal prints the laptop URL, the phone URL and a QR code. Pages:
+
+| URL | What |
+| --- | --- |
+| `/` | Landing page with before/after reel and waitlist (saved to `data/direk.db`) |
+| `/studio` | The guided Style → Plan → Shoot → Edit studio. Add `?demo=1` for demo mode: saved brand profile (`demo_profile.json`) and clips capped at 10s |
+| `/upload/<session>` | Phone page, opened by scanning the QR in the Shoot step |
+| `/waitlist/qr` | Big QR to the landing page for the demo table |
+| `/classic/` | The original 5-tab UI (trends, sponsor, interview, edit) |
+
+Frontend dev with hot reload: run the server, then `cd web && npm run dev` (proxies `/api` to :8000). The landing page's before/after uses `web/public/demo/` (`raw1-4.mp4`, `reel.mp4`, `reel.jpg`): replace them with your real footage and run `./scripts/run.sh --rebuild`.
+
+## Grok features in the studio
+
+- **Voice interview** (Plan): Grok Voice realtime speech-to-speech (`grok-voice-latest`). The server mints a short-lived client secret, so the key never reaches the browser. Falls back to text chat if voice is unavailable.
+- **Cover** (Edit): Grok Imagine (`grok-imagine-image-2.0`, 9:16), prompted from the brand profile. Without a key it makes a styled frame from the hook.
+- **Speech-to-text**: Grok's `/v1/stt` is not a drop-in for the OpenAI-style transcription endpoint (it returns word timings, not segments), so the existing transcriber stays. To use Grok anyway, set `XAI_STT_URL=https://api.x.ai/v1/stt`: Direk groups its word timings into caption segments.
+
+## The original flow (5 tabs, now at /classic/)
 
 | Tab | What it does | Grok feature |
 | --- | --- | --- |
