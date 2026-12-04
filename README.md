@@ -1,77 +1,109 @@
-# Direk — your AI producer (buildathon MVP)
+# Direk: your AI content team
 
-Direk learns a Filipino creator's style, shows them what's trending and how to do it their own way, helps them handle sponsors without selling out, plans the shoot in Taglish, and edits their phone clips into a vertical reel in their look.
+Direk is an AI content team for Filipino creators. The **Director** learns your style and plans the shoot with you (by voice, in Taglish). The **Producer** checks your phone clips. The **Editor** cuts them into a captioned vertical reel in your look. Three more team members are in **Preview**: Social Manager (posting calendar), Analyst ("what's working") and Account Manager (brand deals).
 
-It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo mode** with canned Taglish answers, so the whole flow works offline.
+It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo mode**: canned answers, real video editing, no API spend.
 
 ## Setup (about 5 minutes)
 
 ```bash
-# 1. FFmpeg
-brew install ffmpeg            # Mac   (Windows: winget install ffmpeg)
+# 1. Tools: FFmpeg, Python 3.10+, Node 20+
+brew install ffmpeg node
 
-# 2. Python 3.10+
-cd direk
+# 2. Python
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Keys (optional; empty = demo mode)
-cp .env.example .env           # paste your XAI_API_KEY from the Setup Bar
+# 3. Keys (optional; leave XAI_API_KEY empty for demo mode)
+cp .env.example .env
 
-# 4. Sample clips + music bed for testing
-./scripts/make_samples.sh
-
-# 5. Run (builds the web app the first time, serves on your Wi-Fi)
-./scripts/run.sh
+# 4. Run: builds the web app the first time, serves on your Wi-Fi at :8000
+./scripts/run.sh             # add --rebuild after changing anything in web/
 ```
 
-Captions are burned in with libass. Homebrew's default `ffmpeg` no longer includes it, so install `brew install ffmpeg-full` (Direk uses it automatically). The server warns at startup if captions can't render.
+The terminal prints the laptop URL, the phone URL and a QR code. Phone and laptop must be on the same Wi-Fi.
 
-At startup the terminal prints the laptop URL, the phone URL and a QR code. Pages:
+Captions: Homebrew's default `ffmpeg` has no libass, so Direk draws captions as images (Pillow) and overlays them. It works with the plain `ffmpeg`, and `ffmpeg-full` is not needed. On a Mac, proxies are made with the VideoToolbox hardware encoder, so 4K/120fps phone clips are fine.
+
+## Demo mode
+
+Open **`/studio?demo=1`**. Demo mode:
+
+- loads a saved brand profile (`demo_profile.json`), so you can skip uploading past videos
+- caps each clip at 10 s and uses the fastest encoder settings, so a reel renders in well under a minute
+- uses canned Director/Producer answers when there is no `XAI_API_KEY`. The video is still really cut, captioned and rendered by FFmpeg.
+
+Measured on an M-series MacBook with real 4K phone clips: first run 47 s end to end, warm runs 35–41 s (proxies are cached in `data/demo/proxy_cache`).
+
+Put your own footage in `samples/clips/` (raw clips) and `samples/past/` (past videos for the style step). The landing page's before/after uses `web/public/demo/`.
+
+## Pages
 
 | URL | What |
 | --- | --- |
-| `/` | Landing page with before/after reel and waitlist (saved to `data/direk.db`) |
-| `/studio` | The guided Style → Plan → Shoot → Edit studio. Add `?demo=1` for demo mode: saved brand profile (`demo_profile.json`) and clips capped at 10s |
-| `/upload/<session>` | Phone page, opened by scanning the QR in the Shoot step |
-| `/waitlist/qr` | Big QR to the landing page for the demo table |
+| `/` | Landing: "Your AI content team", before/after reel, waitlist (`data/direk.db`) |
+| `/studio` | Style → Plan → Shoot → Edit, with the team room showing Director → Producer → Editor handoffs live |
+| `/upload/<session>` | Phone upload page (scan the QR in the Shoot step) |
+| `/team` | Preview team members: Social Manager, Analyst (sample data), Account Manager |
+| `/pitch` | Six-slide pitch deck. Arrow keys or space to move |
+| `/waitlist/qr` | Big QR to the landing page, for the demo table |
 | `/classic/` | The original 5-tab UI (trends, sponsor, interview, edit) |
 
-Frontend dev with hot reload: run the server, then `cd web && npm run dev` (proxies `/api` to :8000). The landing page's before/after uses `web/public/demo/` (`raw1-4.mp4`, `reel.mp4`, `reel.jpg`): replace them with your real footage and run `./scripts/run.sh --rebuild`.
+## Grok features
 
-## Grok features in the studio
+- **Voice planning** (Plan): Grok Voice realtime (`grok-voice-latest`). The server mints a short-lived client secret, so the API key never reaches the browser. Falls back to text chat.
+- **Vision + reasoning**: style profile from keyframes and transcripts, shot list, edit decisions, team-member drafts.
+- **Cover** (Edit): Grok Imagine (`grok-imagine-image-2.0`, 9:16). Without a key, a styled frame from the hook.
+- **Speech-to-text**: Grok's `/v1/stt` returns word timings, not segments. Set `XAI_STT_URL=https://api.x.ai/v1/stt` and Direk groups the words into caption lines.
 
-- **Voice interview** (Plan): Grok Voice realtime speech-to-speech (`grok-voice-latest`). The server mints a short-lived client secret, so the key never reaches the browser. Falls back to text chat if voice is unavailable.
-- **Cover** (Edit): Grok Imagine (`grok-imagine-image-2.0`, 9:16), prompted from the brand profile. Without a key it makes a styled frame from the hook.
-- **Speech-to-text**: Grok's `/v1/stt` is not a drop-in for the OpenAI-style transcription endpoint (it returns word timings, not segments), so the existing transcriber stays. To use Grok anyway, set `XAI_STT_URL=https://api.x.ai/v1/stt`: Direk groups its word timings into caption segments.
+Only keyframes and transcripts go to Grok, never full videos. Raw uploads are deleted after export unless `DIREK_KEEP_RAW=1`.
 
-## The original flow (5 tabs, now at /classic/)
+## 3-minute demo script
 
-| Tab | What it does | Grok feature |
+Before going on: run `./scripts/run.sh`, open `/pitch` on the projector and `/studio?demo=1` in a second tab. Have 3–5 clips on your phone, and check that the phone is on the same Wi-Fi.
+
+| Time | Say | Do |
 | --- | --- | --- |
-| 1 · Style mo | Upload 3–5 past videos → brand profile (captions, pacing, hook, tone, Taglish mix, signature moves, "never do") | Vision on keyframes + transcripts |
-| 2 · Uso ngayon | What's trending on X now, remixed for *this* creator, with a "relevance" and an "uniquely you" score | Live X + web search (`x_search` tool) |
-| 3 · Sponsor | Paste a brand brief → deliverables, must-say items, red flags, questions to ask, integrations that don't feel like ads, a reply draft | Reasoning |
-| 4 · Plan the shoot | Taglish interview (max 5 questions) → shot list, hook, script; uses the pinned trend/sponsor | Chat |
-| 5 · Edit | Upload raw clips → Grok picks moments → FFmpeg cuts, crops to 1080×1920, adds styled captions, music and loudness normalisation → mp4 + .srt + edit list for CapCut | Vision + FFmpeg |
+| 0:00 | "Filipino creators are a one-person studio. They shoot in minutes, then lose the night editing, chasing trends and answering brand DMs alone." | `/pitch` slide 1 |
+| 0:20 | "Direk is an AI content team. Director, Producer and Editor are live today; the other three are previews." | Slide 2 |
+| 0:35 | "Let me show you." | Slide 3 → **Start the live demo** |
+| 0:40 | "Step one, Direk already knows my style: captions, pacing, how I open, how much Taglish." | Style step: point at the brand profile → Next |
+| 1:00 | "Step two, I plan by talking to the Director." | Plan: say one line (or type), then show the checkable shot list |
+| 1:25 | "Step three, I shoot on my phone and scan this." | Shoot: scan the QR, upload 3 clips; they appear on the laptop |
+| 1:50 | "Now watch the team work." | Edit: the team room shows Director → Producer → Editor handoffs live |
+| 2:20 | "Done, in my style, with why each cut was made. Want another opening? One tap." | Play the reel, open "Why this edit", tap **New hook** |
+| 2:40 | "After the reel, the team keeps going: a posting calendar, what's working, and a reply to a brand DM with a rate card." | `/team`, scroll the three previews |
+| 2:55 | "Join the waitlist." | `/waitlist/qr` |
+
+If the Wi-Fi fails: in the Shoot step, click **Add from this laptop** and pick the clips there.
+
+## Tests and checks
+
+```bash
+cd web
+npm run e2e        # Playwright: demo flow under 90 s, team pages, pitch deck
+npm run lint       # oxlint
+npm run shots -- <name> / /team    # screenshots to ../screenshots at desktop + mobile
+cd .. && .venv/bin/ruff check app.py direk
+```
 
 ## If something breaks at the event
 
-- **"Grok returned 404 / model not found"**: change `XAI_MODEL` in `.env` to a model your credits cover (ask at the Setup Bar) and restart.
-- **Trends say "live search unavailable"**: the `/v1/responses` + `x_search` call failed, so it fell back to plain Grok. Check the request shape against docs.x.ai → Tools → X Search (`direk/ai.py: search_x`).
-- **No captions from speech**: transcription is optional. Add `GROQ_API_KEY`, or set `XAI_STT_URL` to Grok's speech-to-text endpoint. Without either, captions come from the plan's script.
-- **Captions look wrong**: edit the profile JSON on tab 1 (font_feel, size, position, casing, colours).
-- **Music**: put royalty-free mp3s in `./music`, ideally with a mood in the filename (e.g. `upbeat_pop.mp3`). Direk picks one that matches the creator's mood.
+- **"Grok returned 404 / model not found"**: set `XAI_MODEL` in `.env` to a model your credits cover, then restart.
+- **Phone can't open the upload page**: phone and laptop must be on the same Wi-Fi, and venue Wi-Fi sometimes blocks device-to-device traffic. Use a phone hotspot for both, or upload from the laptop.
+- **Trends say "live search unavailable"**: the `x_search` call failed, so it fell back to plain Grok (`direk/ai.py: search_x`).
+- **Music**: put royalty-free mp3s in `./music`, with a mood in the filename (e.g. `upbeat_pop.mp3`).
 
 ## Files
 
 ```
-app.py              FastAPI routes + local storage (data/demo/)
-direk/ai.py         Grok client, live search, transcription, demo-mode switch
-direk/brain.py      Prompts: style, trends, interview, sponsor, edit list (+ demo answers)
-direk/media.py      FFmpeg: keyframes, audio, ASS captions, render
-static/index.html   The whole mobile-first UI
-scripts/make_samples.sh  Placeholder clips + generated music bed
+app.py              FastAPI routes, sessions, SSE job events, waitlist, SPA routing
+direk/ai.py         Grok client (chat, vision, voice tokens, images, STT), demo-mode switch
+direk/brain.py      Prompts and demo answers: style, plan, edit list, team members
+direk/studio.py     Sessions, proxies (VideoToolbox), render jobs, team-room events, covers
+direk/media.py      FFmpeg: keyframes, cuts, caption overlays, render
+web/                Vite + React + Tailwind front end (pages/, components/, e2e/)
+static/index.html   The original 5-tab UI (/classic/)
 ```
 
-Privacy: raw uploads are deleted after analysis/export unless `DIREK_KEEP_RAW=1`. Only keyframes and transcripts are sent to Grok, never full videos.
+Design notes and brand kit options: see `BRANDING.md`, or `/brand` in the app.

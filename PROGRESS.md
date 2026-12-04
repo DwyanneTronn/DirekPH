@@ -127,3 +127,9 @@ DONE:
 - Loading/empty states: the team pages have skeletons and empty cards; studio steps already had them; lazy routes show a "Rolling…" fallback.
 - Lint is clean (0 warnings): routes moved to App.tsx, and the ProfileCard animation now remounts via key instead of resetting state inside an effect.
 - e2e 5/5. API calls: 0.
+
+## Task 9 · README (05:01)
+DONE:
+- README rewritten for the current app: setup (5 commands), demo mode with measured timings, every page, Grok features, tests, troubleshooting, file map.
+- 3-minute demo script as a timed table (what to say, what to click), from /pitch through the studio to /team and /waitlist/qr, with a Wi-Fi fallback.
+- Checked every claim against the code. Removed the stale libass/ffmpeg-full advice (captions are Pillow overlays now). API calls: 0.
