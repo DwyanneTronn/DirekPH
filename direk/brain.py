@@ -408,3 +408,55 @@ def next_ideas(profile: dict, summary: dict) -> list[dict]:
         f"Profile: {json.dumps(profile, ensure_ascii=False)}\n"
         f"Summary: {json.dumps({k: summary[k] for k in ('by_hook', 'by_length', 'by_slot', 'best', 'worst', 'insights')}, ensure_ascii=False)}"))
     return data.get("ideas", [])[:3]
+
+
+ACCOUNT_SCHEMA = """{"brand": "...", "summary": "one line: what they want",
+  "reply": "ready-to-send reply in the creator's voice: thank them, confirm interest, quote the rate card, ask the open questions",
+  "rate_card": [{"item": "1 TikTok reel (30-45s)", "price_php": "₱12,000-18,000", "note": "why / what's included"}],
+  "rate_basis": "one line on what the rates assume",
+  "deliverables": [{"item": "what to deliver", "due": "when, relative to posting date", "owner": "creator|brand"}],
+  "red_flags": ["..."], "questions": ["..."]}"""
+
+
+def account_manager(brief: str, profile: dict) -> dict:
+    """PREVIEW Account Manager: brand DM -> reply draft, rate card, deliverables checklist. Nothing is sent."""
+    if ai.MOCK:
+        return demo_account()
+    return ai.chat_json(VOICE, (
+        "You are the creator's account manager. Read this brand DM/brief. Draft the reply (in their language mix), "
+        "a rate card with PHP price RANGES for each deliverable plus add-ons for usage rights and exclusivity, and a "
+        "deliverables checklist with due dates relative to the posting date (brief, script approval, draft, revisions, "
+        "posting, insights report). Base rates on the creator's niche and apparent size; say in rate_basis that these "
+        "are starting points to adjust, not market data. Flag risky terms (usage rights, payment terms, exclusivity, "
+        "unverifiable claims, disclosure).\n"
+        f"Profile: {json.dumps(profile, ensure_ascii=False)}\nBrand message:\n{brief}\nReturn JSON: {ACCOUNT_SCHEMA}"))
+
+
+def demo_account() -> dict:
+    s = demo_sponsor()
+    return {
+        "brand": s["brand"], "summary": "1 TikTok reel + 3 IG stories for the new Ube Cold Foam, posted this month",
+        "reply": ("Hi Kape Kalye team! Thanks for thinking of me, I'd love to feature the Ube Cold Foam. "
+                  "My rates for this package: 1 TikTok reel (30-45s) ₱12,000-18,000, 3 IG stories with link "
+                  "sticker ₱4,500. Paid-ad usage is +30% per 30 days. Before we lock it in: what's the timeline, "
+                  "payment terms, and is there any exclusivity? I'd shoot it in my usual café-day format so it "
+                  "feels natural to my audience. Salamat!"),
+        "rate_card": [
+            {"item": "1 TikTok reel (30-45s)", "price_php": "₱12,000-18,000", "note": "Concept, shoot, edit, 1 revision round"},
+            {"item": "Cross-post to IG Reels", "price_php": "+₱5,000", "note": "Same video, native upload"},
+            {"item": "3 IG stories with link sticker", "price_php": "₱4,500", "note": "Posted the same day as the reel"},
+            {"item": "Paid-ad usage rights", "price_php": "+30% per 30 days", "note": "Brand runs your video as an ad"},
+            {"item": "Category exclusivity", "price_php": "+20% per 30 days", "note": "No other café brands in that window"},
+        ],
+        "rate_basis": "Demo answer: example starting points for a mid-size PH food creator, not market data. Adjust to your audience and past deals.",
+        "deliverables": [
+            {"item": "Signed agreement + 50% downpayment", "due": "Before shooting", "owner": "brand"},
+            {"item": "Brand brief, product and must-say list", "due": "D-10", "owner": "brand"},
+            {"item": "Concept + script for approval", "due": "D-7", "owner": "creator"},
+            {"item": "Draft video for review (1 revision round)", "due": "D-3", "owner": "creator"},
+            {"item": "Post reel + 3 stories with #ad / Paid partnership tag", "due": "D-day", "owner": "creator"},
+            {"item": "Insights report (views, reach, saves)", "due": "D+7", "owner": "creator"},
+            {"item": "Final 50% payment", "due": "D+15", "owner": "brand"},
+        ],
+        "red_flags": s["red_flags"], "questions": s["questions_to_ask_brand"], "_demo": True,
+    }

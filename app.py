@@ -244,7 +244,7 @@ def files(job: str, name: str):
 
 @app.post("/api/reset")
 def reset():
-    for n in ("profile.json", "plan.json", "context.json", "trends.json", "sponsor.json", "social.json"):
+    for n in ("profile.json", "plan.json", "context.json", "trends.json", "sponsor.json", "social.json", "account.json"):
         (DATA / n).unlink(missing_ok=True)
     return {"ok": True}
 
@@ -451,6 +451,17 @@ def analyst():
 def analyst_ideas():
     return {"ideas": brain.next_ideas(load("profile.json", brain.demo_style()), brain.analytics_summary()),
             "demo": ai.MOCK}
+
+
+class AccountReq(BaseModel):
+    message: str
+
+
+@app.post("/api/team/account")
+def account_manager(req: AccountReq):
+    if len(req.message.strip()) < 20:
+        raise HTTPException(400, "Paste the brand's DM or brief first.")
+    return save("account.json", brain.account_manager(req.message, load("profile.json", brain.demo_style())))
 
 
 # ------------------------------------------------------------------ pages

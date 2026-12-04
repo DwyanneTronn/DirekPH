@@ -86,3 +86,17 @@ DONE:
 - I found the canned demo ideas contradicting the computed insight (they claimed price-question hooks won; first-bite hooks actually do) and fixed the copy.
 - e2e checks the sample-data labels and the 3 ideas. 3/3 tests pass.
 - Screenshots: screenshots/5-team-*.png. API calls: 0 (a real run is 1 Grok text call per suggestion).
+
+## Task 6 · Account Manager (PREVIEW) (04:54)
+Plan:
+- brain.account_manager: brand DM in; reply draft, PHP rate-card ranges with usage-rights and exclusivity add-ons, deliverables checklist (relative due dates, owner), red flags and questions out.
+- POST /api/team/account; Account Manager section on /team with a "Use a sample DM" helper.
+- Rates are presented as starting points, never as market data.
+
+DONE:
+- Reply has a Copy button. Deliverables are checkable, with a brand/creator owner tag.
+- "Watch out" and "Ask the brand" cards.
+- rate_basis is always shown. The demo answer says the numbers are examples, not market data.
+- Nothing is sent to the brand.
+- Routes are now lazy-loaded: main bundle 501 kB -> 427 kB, phone upload page +3.6 kB.
+- e2e: 4/4 pass. Screenshots: screenshots/6-team-*.png. API calls: 0 (a real run is 1 Grok text call per DM).

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import AgentAvatar from '../components/AgentAvatar'
 import { Button, Eyebrow, Logo, Tag } from '../components/ui'
 import { agentById, type Agent } from '../lib/team'
+import AccountManager from './team/AccountManager'
 import Analyst from './team/Analyst'
 import SocialManager from './team/SocialManager'
 
@@ -29,6 +30,7 @@ export default function Team() {
       <div className="mx-auto max-w-6xl space-y-16 px-5">
         <Member id="social"><SocialManager /></Member>
         <Member id="analyst"><Analyst /></Member>
+        <Member id="account"><AccountManager /></Member>
       </div>
     </div>
   )
