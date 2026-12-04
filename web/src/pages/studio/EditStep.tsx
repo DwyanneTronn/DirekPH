@@ -4,7 +4,7 @@ import PhoneFrame from '../../components/PhoneFrame'
 import { Button, Card, ErrorNote, Eyebrow, RecDot } from '../../components/ui'
 import { api, type RenderResult } from '../../lib/api'
 import type { StudioCtx } from '../Studio'
-import { useClips } from './ShootStep'
+import { useClips } from '../../lib/useClips'
 
 type LogLine = { t: number; kind: string; msg: string }
 

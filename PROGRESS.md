@@ -11,3 +11,23 @@ Decisions that apply to every task (made without asking, per overnight.md):
 - Type: Fraunces (soft serif display), Instrument Sans (body), IBM Plex Mono (timecodes). Bundled with the app so they work offline.
 - Hard offset shadows and ink outlines replace glows. The phone frame stays a dark bezel because it is a device, not a background.
 - DONE: tokens in web/src/index.css; all components swept; shared Tag/Skeleton/Empty components added. Screenshot script: web/e2e/shots.mjs. API calls: 0.
+
+## Task 1 · Stability + Playwright e2e (04:42)
+Plan:
+- Measure the demo flow on the real footage in ./samples (iPhone 4K/120fps HEVC, plus one 28 s clip).
+- Remove whatever makes it slow, without changing what the edit does.
+- Add a Playwright test that drives Style -> Plan -> Shoot -> Edit in demo mode and fails above 90 s or on any console error or 5xx response.
+
+What I found and fixed:
+- **Upload conversion (the big one).** Phone clips are 4K/120fps HEVC: decoding 1,200 4K frames per 10 s saturated every CPU core. The first cold run took 122 s.
+  - Uploads now become a 1080p/30fps H.264 copy. The Mac's video engine does it with up to 4 jobs at once (five 10 s clips in 16.5 s together, versus about 10 s each). The CPU takes overflow.
+  - A proxy cache (data/demo/proxy_cache) makes re-uploaded rehearsal footage instant.
+  - Outside demo mode, clips over 120 s are kept as-is.
+- **Analysis.** Keyframes and transcript now run right after each upload, so Roll starts cutting at once.
+- **Render.** Shots are cut 3 at a time; demo mode uses the ultrafast x264 preset.
+- **Laptop uploads.** One request per clip, in parallel. Clip numbering is now locked so parallel uploads can't collide.
+- Added ruff (ruff.toml: bug rules only) and fixed its findings: raise-from, an unused import, an unused loop variable.
+
+Result: `cd web && npm run e2e` passes. Cold cache **47.5 s** (upload and convert 23 s, render 18 s), warm **35 s**. The 90 s target is met either way. The 3 GB / 15-minute DJI file is excluded from the default clip set (over 1 GB); demo mode would still cap it to 10 s.
+
+DONE. API calls: 0 (demo mode).

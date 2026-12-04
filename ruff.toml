@@ -1,0 +1,9 @@
+# Lint for real bugs, not style: pyflakes, pycodestyle errors, bugbear.
+line-length = 120
+[lint]
+select = ["E", "F", "B"]
+ignore = [
+  "E402",  # app.py loads .env before importing modules that read it
+  "E501",  # long prompt strings are easier to read unwrapped
+  "B008",  # FastAPI's File(...)/Form(...) defaults are the framework idiom
+]

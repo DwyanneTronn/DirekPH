@@ -281,6 +281,7 @@ class SessionReq(BaseModel):
 @app.post("/api/sessions")
 def new_session(req: SessionReq):
     studio.ANALYSIS_CACHE.clear()
+    studio.CLIP_ANALYSIS.clear()
     sid = SESSIONS.create(req.demo)
     return {"id": sid, "upload_url": f"http://{lan_ip()}:{PORT}/upload/{sid}"}
 
@@ -289,7 +290,7 @@ def _session(sid: str) -> dict:
     try:
         return SESSIONS.meta(sid)
     except KeyError:
-        raise HTTPException(404, "This shoot session ended. Scan the new QR code on the laptop.")
+        raise HTTPException(404, "This shoot session ended. Scan the new QR code on the laptop.") from None
 
 
 @app.get("/api/sessions/{sid}/clips")
@@ -304,7 +305,7 @@ def upload_clips(sid: str, files: list[UploadFile] = File(...)):
     try:
         added = [SESSIONS.add_clip(sid, f.filename or "clip.mp4", f.file) for f in files]
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
     return {"added": added, "clips": SESSIONS.clips(sid)}
 
 
@@ -320,7 +321,7 @@ def session_file(sid: str, name: str):
     try:
         folder = (SESSIONS.dir(sid) / "clips").resolve()
     except KeyError:
-        raise HTTPException(404)
+        raise HTTPException(404) from None
     p = (folder / name).resolve()
     if p.parent != folder or not p.exists():
         raise HTTPException(404)

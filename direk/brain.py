@@ -5,7 +5,6 @@ Each function calls Grok, or returns a demo answer when ai.MOCK is on.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from . import ai
 

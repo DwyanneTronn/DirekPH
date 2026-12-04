@@ -1,21 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Qr from '../../components/Qr'
 import { Button, Card, ErrorNote, Eyebrow, RecDot } from '../../components/ui'
-import { api, uploadFiles, type Clip } from '../../lib/api'
+import { api, uploadFiles } from '../../lib/api'
+import { useClips } from '../../lib/useClips'
 import type { StudioCtx } from '../Studio'
-
-export function useClips(sid: string) {
-  const [clips, setClips] = useState<Clip[]>([])
-  useEffect(() => {
-    let alive = true
-    const tick = () => api<{ clips: Clip[] }>(`/api/sessions/${sid}/clips`).then((r) => alive && setClips(r.clips)).catch(() => {})
-    tick()
-    const id = setInterval(tick, 2000)        // phone uploads show up within 2 seconds
-    return () => { alive = false; clearInterval(id) }
-  }, [sid])
-  return [clips, setClips] as const
-}
 
 export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
   const [clips, setClips] = useClips(sid)
@@ -27,8 +16,14 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
   async function add(files: File[]) {
     if (!files.length) return
     setError(null); setPct(0)
+    // One request per clip, all at once: the server converts them in parallel.
+    const progress = files.map(() => 0)
     try {
-      setClips((await uploadFiles(`/api/sessions/${sid}/clips`, files, setPct)).clips)
+      await Promise.all(files.map((f, i) => uploadFiles(`/api/sessions/${sid}/clips`, [f], (p) => {
+        progress[i] = p
+        setPct(Math.round(progress.reduce((a, b) => a + b, 0) / files.length))
+      })))
+      setClips((await api(`/api/sessions/${sid}/clips`)).clips)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -62,7 +57,7 @@ export default function ShootStep({ sid, uploadUrl, demo, next }: StudioCtx) {
             {clips.length ? `Edit ${clips.length} clip${clips.length > 1 ? 's' : ''} →` : 'Waiting for clips…'}
           </Button>
           <button className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline" onClick={() => input.current?.click()}>
-            {pct !== null ? `Uploading ${pct}%` : 'Add from this laptop'}
+            {pct === null ? 'Add from this laptop' : pct < 100 ? `Uploading ${pct}%` : 'Preparing clips…'}
           </button>
         </div>
       </div>

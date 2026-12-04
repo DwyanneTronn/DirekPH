@@ -114,7 +114,7 @@ function VoiceInterview({ onPlan, onFail }: { onPlan: (p: Plan) => void; onFail:
       <div ref={scroller} className="mt-6 max-h-72 w-full space-y-3 overflow-y-auto" aria-live="polite">
         <AnimatePresence initial={false}>
           {turns.map((t, i) => (
-            <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+            <motion.div key={i} data-turn={t.role} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
               className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${t.role === 'user' ? 'ml-auto bg-ink/10' : 'bg-surface-2 text-ink/90'}`}>
               <span className="mb-0.5 block font-mono text-[10px] uppercase tracking-widest text-muted">{t.role === 'user' ? 'You' : 'Direk'}</span>
               {t.content}{t.partial && <span className="animate-pulse">▍</span>}
@@ -159,7 +159,7 @@ function TextInterview({ onPlan }: { onPlan: (p: Plan) => void }) {
     <Card className="flex flex-col p-5 sm:p-6">
       <div ref={scroller} className="max-h-96 min-h-64 space-y-3 overflow-y-auto">
         {turns.map((t, i) => (
-          <div key={i} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${t.role === 'user' ? 'ml-auto bg-ink/10' : 'bg-surface-2'}`}>
+          <div key={i} data-turn={t.role} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${t.role === 'user' ? 'ml-auto bg-ink/10' : 'bg-surface-2'}`}>
             <span className="mb-0.5 block font-mono text-[10px] uppercase tracking-widest text-muted">{t.role === 'user' ? 'You' : 'Direk'}</span>
             {t.content}
           </div>

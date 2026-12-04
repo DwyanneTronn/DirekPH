@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import random
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import subprocess
 from pathlib import Path
@@ -97,7 +98,7 @@ def write_ass(captions: list[dict], style: dict, out: Path):
         f"5,80,80,0,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
-    for i, c in enumerate(captions):
+    for c in captions:
         text = _case(str(c.get("text", "")).strip(), style.get("casing"))
         if not text:
             continue
@@ -121,16 +122,17 @@ def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> li
 # ------------------------------------------------------------------ render
 
 def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out: Path,
-           music_dir: Path | None = None, music_mood: str = "", watermark: str = "", log=None) -> dict:
+           music_dir: Path | None = None, music_mood: str = "", watermark: str = "", log=None,
+           preset: str = "veryfast") -> dict:
     """Cut per EDL, normalise to 1080x1920, burn styled captions, add music bed.
 
     log: optional callable(str) that receives human-readable progress lines.
     """
     log = log or (lambda _msg: None)
     work.mkdir(parents=True, exist_ok=True)
-    parts, captions, t = [], [], 0.0
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
           f"setsar=1,fps={FPS},format=yuv420p")
+    jobs = []                                          # (index, seg, src, start, dur, has_audio)
     for i, seg in enumerate(edl):
         src = clips.get(seg["clip"])
         if not src:
@@ -140,16 +142,26 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
         end = min(float(seg.get("end", start + 2)), info["duration"] or start + 2)
         if end - start < 0.3:
             continue
-        dur = end - start
-        log(f"Cutting shot {i + 1}/{len(edl)}: {seg['clip']} {start:.1f}s to {end:.1f}s")
+        jobs.append((i, seg, src, start, end - start, info["has_audio"]))
+
+    def cut(job) -> Path:
+        i, seg, src, start, dur, has_audio = job
         part = work / f"part_{i:02d}.mp4"
         cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src)]
-        if not info["has_audio"]:
+        if not has_audio:
             cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-        cmd += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
-                "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+        cmd += ["-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
+                "-vf", vf, "-c:v", "libx264", "-preset", preset, "-crf", "21",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest", str(part)]
         run(cmd)
+        log(f"Cut shot {i + 1}/{len(edl)}: {seg['clip']} {start:.1f}s to {start + dur:.1f}s")
+        return part
+
+    # Shots are independent: cut them in parallel, then lay captions on the timeline in order.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        cut_parts = list(pool.map(cut, jobs))
+    parts, captions, t = [], [], 0.0
+    for (i, seg, _src, _start, dur, _a), part in zip(jobs, cut_parts, strict=True):
         real = probe(part)["duration"] or dur
         captions += [dict(c, hook=(i == 0)) for c in chunk_caption(seg.get("caption", ""), t, t + real,
                                                                    3 if i == 0 else 4)]
@@ -201,7 +213,7 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
     else:
         afilter = "[0:a]loudnorm=I=-14:TP=-1.5[a]"
     cmd += ["-filter_complex", f"{vfilter};{afilter}", "-map", "[vo]", "-map", "[a]"]
-    cmd += ["-t", f"{t:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    cmd += ["-t", f"{t:.3f}", "-c:v", "libx264", "-preset", preset, "-crf", "20",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
     run(cmd)
     return {"duration": round(t, 2), "captions": captions, "music": track.name if track else None}
