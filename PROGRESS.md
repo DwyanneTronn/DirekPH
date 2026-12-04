@@ -100,3 +100,17 @@ DONE:
 - Nothing is sent to the brand.
 - Routes are now lazy-loaded: main bundle 501 kB -> 427 kB, phone upload page +3.6 kB.
 - e2e: 4/4 pass. Screenshots: screenshots/6-team-*.png. API calls: 0 (a real run is 1 Grok text call per DM).
+
+## Task 7 · /pitch deck (04:57)
+Plan:
+- Six full-screen slides in the app's design system: problem, AI content team, live demo, why Filipino creators first, business model, roadmap.
+- Arrow keys, space or PageUp/PageDown to move, plus a dot navigator. Scroll-snap works on a phone.
+- No invented statistics: problems come from the creator interviews in BUILDATHON.md, and claims describe what the app does.
+
+DONE:
+- /pitch is lazy-loaded.
+- The demo slide has a "Start the live demo" button (/studio?demo=1) and a QR code so the audience can follow along on their phones.
+- Pricing (Free / ₱199 Creator / ₱999 Team) is tagged "Proposed pricing". The roadmap's 2-week goals come from BUILDATHON.md (5 creators, one paying ₱199).
+- The demo slide's "under a minute" is measured: the cold e2e run takes 47.5 s.
+- Mobile: more top padding, and gentle scroll snap (strict on desktop) so tall slides can be read.
+- e2e e2e/pitch.spec.ts checks 6 slides, keyboard navigation and the demo button. Screenshots: screenshots/7-pitch-<n>-{desktop,mobile}.png. API calls: 0.

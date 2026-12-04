@@ -55,20 +55,20 @@ function Chips({ items, tone }: { items: string[]; tone: 'amber' | 'rec' }) {
 /** Brand profile card. With `animate`, fields type in one by one, like Direk is writing them live. */
 export default function ProfileCard({ profile, animate = false, title = 'Brand profile' }: { profile: Profile; animate?: boolean; title?: string }) {
   const all = fields(profile)
+  // Fields type in one by one. Give the card a new `key` to replay the animation for a new profile.
   const [shown, setShown] = useState(animate ? 0 : all.length)
   useEffect(() => {
-    if (!animate) { setShown(all.length); return }
-    setShown(0)
+    if (!animate) return
     const id = setInterval(() => setShown((n) => (n >= all.length ? (clearInterval(id), n) : n + 1)), 420)
     return () => clearInterval(id)
-  }, [profile, animate, all.length])
+  }, [animate, all.length])
 
   return (
     <div className="relative overflow-hidden rounded-2xl border-[1.5px] border-ink bg-surface">
       <div className="flex items-center justify-between border-b border-line bg-surface-2 px-5 py-3">
         <span className="font-display text-sm font-bold">{title}</span>
         <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
-          {shown < all.length ? `learning ${shown}/${all.length}` : 'locked in'}
+          {Math.min(shown, all.length) < all.length ? `learning ${shown}/${all.length}` : 'locked in'}
         </span>
       </div>
       <dl className="divide-y divide-line/70">

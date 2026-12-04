@@ -81,7 +81,7 @@ export default function StyleStep({ demo, profile, setProfile, next }: StudioCtx
       </div>
       <div>
         {profile ? (
-          <ProfileCard profile={profile} animate={fresh} />
+          <ProfileCard key={JSON.stringify(profile)} profile={profile} animate={fresh} />
         ) : (
           <div className="grid h-full min-h-[320px] place-items-center rounded-2xl border border-line bg-surface/40 p-8 text-center text-muted">
             {busy ? 'Direk is studying your footage…' : 'Your brand profile will appear here, field by field.'}
