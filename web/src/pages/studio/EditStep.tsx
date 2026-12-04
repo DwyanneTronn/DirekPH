@@ -5,22 +5,20 @@ import { Button, Card, ErrorNote, Eyebrow, RecDot } from '../../components/ui'
 import { api, type RenderResult } from '../../lib/api'
 import type { StudioCtx } from '../Studio'
 import { useClips } from '../../lib/useClips'
+import TeamRoom, { type TeamEvent } from '../../components/TeamRoom'
 
-type LogLine = { t: number; kind: string; msg: string }
 
 export default function EditStep({ sid, plan }: StudioCtx) {
   const [clips] = useClips(sid)
-  const [log, setLog] = useState<LogLine[]>([])
+  const [log, setLog] = useState<TeamEvent[]>([])
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RenderResult | null>(null)
   const [cover, setCover] = useState<{ cover: string; source: string } | null>(null)
   const [coverBusy, setCoverBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const es = useRef<EventSource | null>(null)
-  const logBox = useRef<HTMLOListElement>(null)
 
   useEffect(() => () => es.current?.close(), [])
-  useEffect(() => { logBox.current?.scrollTo({ top: 1e6, behavior: 'smooth' }) }, [log])
 
   async function roll(newHookFrom?: string) {
     setError(null); setLog([]); setRunning(true); setCover(null)
@@ -70,7 +68,7 @@ export default function EditStep({ sid, plan }: StudioCtx) {
           </>
         )}
         <ErrorNote error={error} />
-        {(showLog || result) && <DirectorsLog log={log} running={running} boxRef={logBox} />}
+        {(showLog || result) && <TeamRoom events={log} running={running} />}
         {result && !running && <Why result={result} />}
       </div>
 
@@ -105,27 +103,6 @@ export default function EditStep({ sid, plan }: StudioCtx) {
         )}
       </div>
     </div>
-  )
-}
-
-function DirectorsLog({ log, running, boxRef }: { log: LogLine[]; running: boolean; boxRef: React.RefObject<HTMLOListElement | null> }) {
-  const color = (k: string) => ({ hook: 'text-ochre', cut: 'text-ochre', done: 'text-sage-dark', error: 'text-rec', start: 'text-ink font-semibold' }[k] || 'text-ink/75')
-  return (
-    <Card className="mt-6 bg-surface p-0">
-      <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-        <span className="font-mono text-[11px] uppercase tracking-widest text-muted">Director's log</span>
-        {running && <span className="flex items-center gap-2 font-mono text-[11px] text-rec"><RecDot /> REC</span>}
-      </div>
-      <ol ref={boxRef} className="max-h-72 space-y-1 overflow-y-auto p-4 font-mono text-[12.5px] leading-relaxed" aria-live="polite">
-        {log.map((l, i) => (
-          <motion.li key={i} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="flex gap-3">
-            <span className="shrink-0 text-muted">{l.t.toFixed(1).padStart(5, '0')}</span>
-            <span className={color(l.kind)}>{l.msg}</span>
-          </motion.li>
-        ))}
-        {running && <li className="animate-pulse text-muted">▍</li>}
-      </ol>
-    </Card>
   )
 }
 

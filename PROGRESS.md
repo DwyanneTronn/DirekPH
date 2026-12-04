@@ -44,3 +44,17 @@ DONE:
 - The landing before/after now uses 4 real phone clips from samples/clips and a demo-mode reel cut from them. Note: this puts the owner's own footage (people visible) on the landing page; swap the files in web/public/demo if that's not wanted.
 - /team, /pitch and /brand are registered as app routes.
 - e2e passes (40.8 s). API calls: 0.
+
+## Task 3 · Team room (04:47)
+Plan:
+- Tag every render event with the agent that did it, and add explicit handoff events.
+- Replace the Edit step's plain log with a "Team room": the crew row (waiting / working / done) above a live feed.
+- Assert the handoffs in the e2e test, and screenshot the finished state from the test, because static page shots can't reach it.
+
+DONE:
+- Each event now has `agent` (director/producer/editor) and optional `to`.
+  - Director posts the brief from the real plan (title, length, hook) and hands off to Producer.
+  - Producer logs each clip's analysis and checks the footage against the shot list, then hands off to Editor with the real clip count and seconds.
+  - Editor logs hook, cuts, captions, music and the finished reel.
+- Nothing is invented: every line comes from the pipeline, and the handoffs happen at the real stage boundaries.
+- e2e asserts both handoffs and the WRAPPED state; it passes in 41 s. Screenshots: screenshots/3-studio-edit-{desktop,mobile}.png. API calls: 0.

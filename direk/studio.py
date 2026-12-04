@@ -196,8 +196,13 @@ class Job:
         self.started = time.time()
         self.hook_src: tuple[Path, float] | None = None     # raw clip + time of the hook, for the cover
 
-    def log(self, msg: str, kind: str = "step"):
-        self.events.append({"t": round(time.time() - self.started, 1), "kind": kind, "msg": msg})
+    def log(self, msg: str, kind: str = "step", agent: str = "editor", to: str | None = None):
+        """One line of the director's log. agent = which team member did it (director/producer/editor);
+        `to` marks a handoff from agent to another member (shown as a handoff in the team room)."""
+        ev = {"t": round(time.time() - self.started, 1), "kind": kind, "msg": msg, "agent": agent}
+        if to:
+            ev["to"] = to
+        self.events.append(ev)
 
 
 JOBS: dict[str, Job] = {}
@@ -239,7 +244,7 @@ def analyse_clip(video: Path, frames_dir: Path) -> dict:
 def _analyse(job: Job, sid: str, video: Path, frames_dir: Path) -> dict:
     a = CLIP_ANALYSIS.get((sid, video.name)) or analyse_clip(video, frames_dir)
     for n in a.get("notes", []):
-        job.log(n)
+        job.log(n, agent="producer")
     return a
 
 
@@ -249,18 +254,25 @@ def _render(job: Job, sid, sessions: Sessions, music, plan, profile, avoid_hooks
     paths = sessions.clip_paths(sid)
     if not paths:
         raise RuntimeError("No clips yet. Upload from your phone or laptop first.")
-    job.log(f"Rolling: {len(paths)} clips, target {plan.get('length_seconds', 30)}s, "
-            + ("demo mode" if ai.MOCK else f"Grok {ai.MODEL}"), "start")
+    shots = plan.get("shot_list") or []
+    job.log(f"Brief: \"{plan.get('title', 'today')}\", {plan.get('length_seconds', 30)}s reel, "
+            f"hook \"{plan.get('hook', '')}\"", "start", agent="director")
+    job.log(f"Plan ready ({len(shots)} shots). Over to you for the footage.", "handoff", agent="director", to="producer")
+    job.log(f"Checking {len(paths)} clips against the {len(shots)}-shot list "
+            + ("(demo mode)" if ai.MOCK else f"with Grok {ai.MODEL}"), agent="producer")
     frames_dir = sessions.dir(sid) / "frames"
     key = sid + ":" + ",".join(p.name for p in paths)
     clips = ANALYSIS_CACHE.get(key)
     if clips:
-        job.log("Reusing clip analysis from the last cut")
+        job.log("Footage already logged from the last cut", agent="producer")
     else:
         clips = [_analyse(job, sid, p, frames_dir) for p in paths]
         if not ai.MOCK and not any(c["transcript_segments"] for c in clips):
-            job.log("No speech-to-text available, captions come from your shot plan")
+            job.log("No speech-to-text available, captions come from the shot plan", agent="producer")
         ANALYSIS_CACHE[key] = clips
+    raw_total = sum(c["duration"] for c in clips)
+    job.log(f"Footage is in: {len(clips)} clips, {raw_total:.0f}s raw. Cut it to {plan.get('length_seconds', 30)}s.",
+            "handoff", agent="producer", to="editor")
     job.log("Asking Grok to pick the moments" if not ai.MOCK else "Picking the moments (demo mode, no Grok call)")
     edl = brain.edit_list(plan, profile, clips, avoid_hooks)
     if not edl:
@@ -270,7 +282,6 @@ def _render(job: Job, sid, sessions: Sessions, music, plan, profile, avoid_hooks
     if src:
         job.hook_src = (src, float(hook.get("start", 0)))
     job.log(f"Hook found at {mmss(float(hook.get('start', 0)))} in {hook['clip']}: \"{hook.get('caption', '')}\"", "hook")
-    raw_total = sum(c["duration"] for c in clips)
     used = covered_seconds(edl)
     unused = max(0.0, raw_total - used)
     job.log(f"Cut {unused:.1f}s of dead air and filler (kept {used:.1f}s of {raw_total:.1f}s raw footage)", "cut")

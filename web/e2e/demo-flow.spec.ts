@@ -62,6 +62,8 @@ test('demo mode: full Style -> Plan -> Shoot -> Edit flow in under 90 s', async 
 
   // 4 · Edit: render with the live log, then the reel + "Why this edit"
   await page.getByRole('button', { name: /Roll the edit/ }).click()
+  await expect(page.locator('[data-handoff=director-producer]')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('[data-handoff=producer-editor]')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/Hook found at/)).toBeVisible({ timeout: 30_000 })
   lap('hook')
   await expect(page.getByText(/Reel ready/)).toBeVisible({ timeout: 80_000 })
@@ -70,6 +72,12 @@ test('demo mode: full Style -> Plan -> Shoot -> Edit flow in under 90 s', async 
   lap('edit')
   const total = (Date.now() - t0) / 1000
   expect(total, 'full demo flow should finish in under 90 s').toBeLessThan(90)
+  await expect(page.getByText('WRAPPED')).toBeVisible()
+  const shot = process.env.SHOT_PREFIX || 'e2e'
+  await page.screenshot({ path: `../screenshots/${shot}-studio-edit-desktop.png`, fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: `../screenshots/${shot}-studio-edit-mobile.png`, fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   // Extras on the finished reel: downloads exist, cover, new hook
   const video = await page.locator('video[src*="/files/"]').getAttribute('src')
