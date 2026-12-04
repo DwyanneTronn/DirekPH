@@ -7,5 +7,5 @@
 - [x] 5. Analyst (PREVIEW): a "What's working" panel. Use clearly labelled sample data; suggest next 3 video ideas from it.
 - [x] 6. Account Manager (PREVIEW): paste a brand's sponsorship DM; AI drafts a reply, a rate card and a deliverables checklist.
 - [x] 7. /pitch page: 6 full-screen slides (problem, AI content team, live demo button, why Filipino creators first, business model, roadmap) using the app's design system.
-- [ ] 8. Polish: consistent dark film-studio theme, loading states, empty states, mobile layout check on every page.
+- [x] 8. Polish: consistent dark film-studio theme, loading states, empty states, mobile layout check on every page.
 - [ ] 9. README: setup, demo-mode instructions, and a 3-minute demo script.

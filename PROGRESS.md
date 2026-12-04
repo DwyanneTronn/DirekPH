@@ -114,3 +114,16 @@ DONE:
 - The demo slide's "under a minute" is measured: the cold e2e run takes 47.5 s.
 - Mobile: more top padding, and gentle scroll snap (strict on desktop) so tall slides can be read.
 - e2e e2e/pitch.spec.ts checks 6 slides, keyboard navigation and the demo button. Screenshots: screenshots/7-pitch-<n>-{desktop,mobile}.png. API calls: 0.
+
+## Task 8 · Polish (05:00)
+Plan:
+- One theme everywhere (cream, per the user's later instruction that overrides "dark" in tasks.md).
+- Loading and empty states on every page, and a mobile check of every route.
+
+DONE:
+- Screenshots of every route at 1440 and 390 wide: screenshots/8-*.png (before: 8pre-*).
+- /classic (old static UI) moved from dark to the cream palette through its CSS variables. No dark colours or colour gradients remain anywhere; the sprocket-hole dot pattern is the only radial-gradient.
+- /classic tab labels were Tagalog ("Style mo", "Uso ngayon"). They are now English, per the "All UI text in English" rule. Creator-voice sample copy (captions, sample DMs) stays Taglish on purpose, because it is content, not UI.
+- Loading/empty states: the team pages have skeletons and empty cards; studio steps already had them; lazy routes show a "Rolling…" fallback.
+- Lint is clean (0 warnings): routes moved to App.tsx, and the ProfileCard animation now remounts via key instead of resetting state inside an effect.
+- e2e 5/5. API calls: 0.
