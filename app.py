@@ -411,7 +411,7 @@ def _spa():
     return FileResponse(index)
 
 
-for _path in ("/", "/studio", "/upload/{sid}", "/waitlist/qr"):
+for _path in ("/", "/studio", "/upload/{sid}", "/waitlist/qr", "/team", "/pitch", "/brand"):
     app.add_api_route(_path, _spa, methods=["GET"], include_in_schema=False)
 
 app.mount("/classic", StaticFiles(directory=ROOT / "static", html=True), name="classic")

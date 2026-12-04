@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PhoneFrame, { PhoneVideo } from '../components/PhoneFrame'
 import ProfileCard from '../components/ProfileCard'
-import { Button, Card, ErrorNote, Eyebrow, Logo, RecDot } from '../components/ui'
+import AgentAvatar from '../components/AgentAvatar'
+import { Button, Card, ErrorNote, Eyebrow, Logo, RecDot, Tag } from '../components/ui'
 import { api, type Profile } from '../lib/api'
+import { TEAM } from '../lib/team'
 
 const RAW = ['/demo/raw1.mp4', '/demo/raw2.mp4', '/demo/raw3.mp4', '/demo/raw4.mp4']
 
@@ -41,6 +43,7 @@ export default function Landing() {
       </header>
 
       <Hero />
+      <Team />
       <HowItWorks />
       <SampleProfile />
       <FilipinoStrip />
@@ -58,15 +61,15 @@ function Hero() {
   return (
     <section className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-8 lg:grid-cols-[1.05fr_1fr] lg:pt-16">
       <div className="relative">
-        <Eyebrow className="mb-5 flex items-center gap-2"><RecDot /> AI producer for creators</Eyebrow>
+        <Eyebrow className="mb-5 flex items-center gap-2"><RecDot /> Built for Filipino creators</Eyebrow>
         <h1 className="text-5xl leading-[0.95] sm:text-6xl lg:text-7xl">
-          Your AI director.
-          <span className="mt-3 block text-ink/60">You shoot.</span>
-          <span className="block">Direk edits, <span className="text-rec">in your style.</span></span>
+          Your AI <em className="text-rec">content team.</em>
         </h1>
-        <p className="mt-6 max-w-lg text-lg text-muted">
-          Direk learns how you edit, plans the shoot with you by voice, and turns raw phone clips into a finished
-          vertical reel that looks like you made it.
+        <p className="mt-6 max-w-lg text-xl leading-snug">
+          You shoot. Direk's director, producer and editor plan it, cut it and caption it, in your style.
+        </p>
+        <p className="mt-3 max-w-lg text-muted">
+          Everything a creator would hire a team for, from the shot list to the sponsor reply, in one place.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link to="/studio"><Button size="lg">Try it live</Button></Link>
@@ -115,6 +118,43 @@ function BeforeAfter() {
         </PhoneFrame>
       </div>
     </div>
+  )
+}
+
+function Team() {
+  return (
+    <section id="team" className="mx-auto max-w-6xl px-5 py-20">
+      <Eyebrow>Meet the team</Eyebrow>
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <h2 className="max-w-2xl text-4xl sm:text-5xl">Six roles. One app. Zero hiring.</h2>
+        <p className="flex items-center gap-2 text-sm text-muted"><Tag tone="sage">Live</Tag> works today · <Tag tone="sky">Preview</Tag> early, sample data</p>
+      </div>
+      <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {TEAM.map((a, i) => (
+          <motion.li
+            key={a.id}
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-40px' }}
+            transition={{ delay: i * 0.06 }}
+          >
+            <Link to={a.href} className="group block h-full">
+              <Card className={`flex h-full flex-col transition group-hover:-translate-y-0.5 group-hover:shadow-hard ${a.status === 'PREVIEW' ? 'border-dashed' : ''}`}>
+                <div className="flex items-start justify-between">
+                  <AgentAvatar agent={a} size="lg" />
+                  <Tag tone={a.status === 'LIVE' ? 'sage' : 'sky'}>{a.status === 'LIVE' ? <><RecDot className="h-2 w-2" /> Live</> : 'Preview'}</Tag>
+                </div>
+                <h3 className="mt-5 text-2xl">{a.role}</h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">{a.does}</p>
+                <span className="mt-4 text-sm font-semibold text-rec-dark group-hover:underline">
+                  {a.status === 'LIVE' ? 'Try it in the studio →' : 'See the preview →'}
+                </span>
+              </Card>
+            </Link>
+          </motion.li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

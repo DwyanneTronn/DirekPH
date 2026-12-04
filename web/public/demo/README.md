@@ -1,4 +1,4 @@
-Landing page before/after footage. These are generated placeholders: replace them with real
+Landing page before/after footage. Currently: 4 real phone clips from samples/clips and a demo-mode reel made from them. Replace them with real
 footage before the demo (same names), then run ./scripts/run.sh --rebuild.
 
 - raw1.mp4 ... raw4.mp4: four raw phone clips (any 9:16, muted, a few seconds each)

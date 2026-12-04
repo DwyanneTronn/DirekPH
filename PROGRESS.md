@@ -31,3 +31,16 @@ What I found and fixed:
 Result: `cd web && npm run e2e` passes. Cold cache **47.5 s** (upload and convert 23 s, render 18 s), warm **35 s**. The 90 s target is met either way. The 3 GB / 15-minute DJI file is excluded from the default clip set (over 1 GB); demo mode would still cap it to 10 s.
 
 DONE. API calls: 0 (demo mode).
+
+## Task 2 · Landing as "Your AI content team" (04:45)
+Plan:
+- One shared team roster (web/src/lib/team.ts) so the landing, team room, team page and pitch agree on roles and status.
+- Hero becomes "Your AI content team." A "Meet the team" grid shows six roles, LIVE vs PREVIEW, each linking to where it works.
+- Replace the colour-card placeholder before/after with real footage.
+
+DONE:
+- Director, Producer and Editor are tagged LIVE (solid cards, link to /studio).
+- Social Manager, Analyst and Account Manager are tagged PREVIEW (dashed cards, link to /team#…, built in tasks 4–6).
+- The landing before/after now uses 4 real phone clips from samples/clips and a demo-mode reel cut from them. Note: this puts the owner's own footage (people visible) on the landing page; swap the files in web/public/demo if that's not wanted.
+- /team, /pitch and /brand are registered as app routes.
+- e2e passes (40.8 s). API calls: 0.
