@@ -5,6 +5,7 @@ Each function calls Grok, or returns a demo answer when ai.MOCK is on.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from . import ai
 
@@ -347,3 +348,63 @@ def demo_social(profile: dict, plan: dict | None, start: str, days: int = 14) ->
     return {"posts": posts, "_demo": True,
             "timing_note": "Demo answer. Times follow common Filipino engagement windows (lunch, 7-10pm, weekend "
                            "mornings), not your own analytics."}
+
+
+SAMPLE_ANALYTICS = Path(__file__).with_name("sample_analytics.json")
+
+
+def analytics_summary() -> dict:
+    """PREVIEW Analyst: 'what's working', computed from the SAMPLE data (plain maths, no AI)."""
+    data = json.loads(SAMPLE_ANALYTICS.read_text())
+    posts = data["posts"]
+    for p in posts:
+        eng = p["likes"] + p["comments"] + p["shares"] + p["saves"]
+        p["engagement_pct"] = round(100 * eng / p["views"], 1)
+
+    def avg(rows, key):
+        return round(sum(r[key] for r in rows) / len(rows)) if rows else 0
+
+    def group(key_fn):
+        out: dict[str, list] = {}
+        for p in posts:
+            out.setdefault(key_fn(p), []).append(p)
+        return sorted(({"label": k, "posts": len(v), "avg_views": avg(v, "views"), "avg_watch_pct": avg(v, "avg_watch_pct")}
+                       for k, v in out.items()), key=lambda g: -g["avg_views"])
+
+    by_hook = group(lambda p: p["hook"])
+    by_length = group(lambda p: "under 40s" if p["length_s"] < 40 else "40s and longer")
+    by_slot = group(lambda p: "lunch (11-14h)" if 11 <= int(p["time"][:2]) < 14 else
+                    "evening (19-23h)" if 19 <= int(p["time"][:2]) < 23 else "morning / other")
+    best = max(posts, key=lambda p: p["views"])
+    worst = min(posts, key=lambda p: p["views"])
+    insights = [
+        {"title": f"\"{by_hook[0]['label']}\" hooks win",
+         "detail": f"{by_hook[0]['avg_views']:,} average views vs {by_hook[-1]['avg_views']:,} for "
+                   f"\"{by_hook[-1]['label']}\" openers."},
+        {"title": f"Keep it {by_length[0]['label']}",
+         "detail": f"{by_length[0]['avg_views']:,} avg views and {by_length[0]['avg_watch_pct']}% watched, vs "
+                   f"{by_length[-1]['avg_views']:,} and {by_length[-1]['avg_watch_pct']}% for {by_length[-1]['label']}."},
+        {"title": f"Post in the {by_slot[0]['label'].split(' (')[0]}",
+         "detail": f"{by_slot[0]['label']} posts average {by_slot[0]['avg_views']:,} views."},
+    ]
+    return {"sample": True, "note": data["_note"], "posts": posts, "by_hook": by_hook, "by_length": by_length,
+            "by_slot": by_slot, "best": best["title"], "worst": worst["title"], "insights": insights}
+
+
+def next_ideas(profile: dict, summary: dict) -> list[dict]:
+    """Three next video ideas built on what's working (in the preview, from SAMPLE data)."""
+    if ai.MOCK:
+        return [
+            {"title": "₱100 challenge part 3: Binondo", "why": "Your ₱100 series is the most consistent thing you make: every price-question post passed 120k views.",
+             "hook": "₱100. binondo. kaya ba?", "length_s": 32},
+            {"title": "I tried the ₱25 taho everyone's lining up for", "why": "First-bite hooks are your top openers (173k avg views, ~71% watched); a cheap viral item adds the price angle.",
+             "hook": "first bite, then the verdict", "length_s": 28},
+            {"title": "rate ko 'to: 3 lunch spots under ₱150 near UP", "why": "Short ranked lists at lunch time perform; keep it under 40s.",
+             "hook": "3 spots. ₱150. one winner", "length_s": 35},
+        ]
+    data = ai.chat_json(VOICE, (
+        "From this creator's performance summary, suggest their next 3 videos. Build on what works, avoid what "
+        "doesn't, keep it in their style. Return JSON {\"ideas\": [{\"title\", \"why\", \"hook\", \"length_s\"}]}.\n"
+        f"Profile: {json.dumps(profile, ensure_ascii=False)}\n"
+        f"Summary: {json.dumps({k: summary[k] for k in ('by_hook', 'by_length', 'by_slot', 'best', 'worst', 'insights')}, ensure_ascii=False)}"))
+    return data.get("ideas", [])[:3]

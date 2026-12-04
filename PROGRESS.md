@@ -72,3 +72,17 @@ DONE:
 - New e2e test e2e/team.spec.ts checks the draft and the CSV header and row count.
 - Playwright now runs tests one at a time (workers: 1), because tests share one server's data.
 - Screenshots: screenshots/4-team-*.png. API calls: 0 (a real run is 1 Grok text call per draft).
+
+## Task 5 · Analyst (PREVIEW) (04:51)
+Plan:
+- A fixture of 10 invented posts (direk/sample_analytics.json), with a "_note" saying they're not real.
+- "What's working" is computed in plain Python (by hook, by length, by posting slot), so the insights always match the numbers. Grok isn't used to read the data.
+- Grok, or a demo answer, suggests the next 3 videos from that summary.
+- UI: a SAMPLE DATA banner, views bars, insight cards and idea cards.
+
+DONE:
+- /api/team/analyst and /api/team/analyst/ideas.
+- The banner states the numbers are invented and that platform connections aren't built.
+- I found the canned demo ideas contradicting the computed insight (they claimed price-question hooks won; first-bite hooks actually do) and fixed the copy.
+- e2e checks the sample-data labels and the 3 ideas. 3/3 tests pass.
+- Screenshots: screenshots/5-team-*.png. API calls: 0 (a real run is 1 Grok text call per suggestion).

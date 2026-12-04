@@ -1,0 +1,15 @@
+{
+  "_note": "SAMPLE DATA for the Analyst preview. Invented numbers for a mid-size food creator; not anyone's real analytics.",
+  "posts": [
+    {"title": "₱100 lang, saan aabot sa Maginhawa?", "posted": "2026-11-02", "time": "19:30", "length_s": 32, "hook": "price question", "views": 184000, "likes": 15200, "comments": 640, "shares": 2100, "saves": 3900, "avg_watch_pct": 71},
+    {"title": "silent study date (pero may kape)", "posted": "2026-11-05", "time": "21:00", "length_s": 45, "hook": "pov text", "views": 96000, "likes": 9800, "comments": 210, "shares": 540, "saves": 4100, "avg_watch_pct": 64},
+    {"title": "rate ko 'to: viral ube cheesecake", "posted": "2026-11-08", "time": "12:15", "length_s": 28, "hook": "first bite", "views": 142000, "likes": 11900, "comments": 980, "shares": 1300, "saves": 2200, "avg_watch_pct": 69},
+    {"title": "day in my life: thesis week", "posted": "2026-11-11", "time": "20:00", "length_s": 58, "hook": "talking head", "views": 41000, "likes": 3100, "comments": 150, "shares": 120, "saves": 380, "avg_watch_pct": 42},
+    {"title": "3 cafés along Katipunan, ranked", "posted": "2026-11-14", "time": "10:00", "length_s": 36, "hook": "price question", "views": 121000, "likes": 9400, "comments": 720, "shares": 1600, "saves": 3300, "avg_watch_pct": 66},
+    {"title": "pov: last jeep home + midnight merienda", "posted": "2026-11-17", "time": "22:30", "length_s": 24, "hook": "pov text", "views": 88000, "likes": 8700, "comments": 300, "shares": 900, "saves": 1100, "avg_watch_pct": 73},
+    {"title": "I tried the ₱39 siomai rice everyone's talking about", "posted": "2026-11-20", "time": "19:00", "length_s": 30, "hook": "first bite", "views": 205000, "likes": 17800, "comments": 1400, "shares": 2600, "saves": 2900, "avg_watch_pct": 74},
+    {"title": "my morning routine (realistic)", "posted": "2026-11-23", "time": "07:30", "length_s": 62, "hook": "talking head", "views": 29000, "likes": 2200, "comments": 90, "shares": 60, "saves": 210, "avg_watch_pct": 38},
+    {"title": "₱100 challenge part 2: Banawe", "posted": "2026-11-26", "time": "20:00", "length_s": 34, "hook": "price question", "views": 167000, "likes": 13900, "comments": 880, "shares": 1900, "saves": 3600, "avg_watch_pct": 70},
+    {"title": "what I eat in a day as a broke student", "posted": "2026-11-29", "time": "12:00", "length_s": 48, "hook": "pov text", "views": 74000, "likes": 6100, "comments": 340, "shares": 410, "saves": 1500, "avg_watch_pct": 57}
+  ]
+}

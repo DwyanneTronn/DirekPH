@@ -441,6 +441,18 @@ def social_csv():
                     headers={"Content-Disposition": 'attachment; filename="direk-posting-calendar.csv"'})
 
 
+@app.get("/api/team/analyst")
+def analyst():
+    """PREVIEW Analyst. Always SAMPLE data until real platform analytics are connected."""
+    return brain.analytics_summary()
+
+
+@app.post("/api/team/analyst/ideas")
+def analyst_ideas():
+    return {"ideas": brain.next_ideas(load("profile.json", brain.demo_style()), brain.analytics_summary()),
+            "demo": ai.MOCK}
+
+
 # ------------------------------------------------------------------ pages
 
 def _spa():

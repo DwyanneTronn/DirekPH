@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import AgentAvatar from '../components/AgentAvatar'
 import { Button, Eyebrow, Logo, Tag } from '../components/ui'
 import { agentById, type Agent } from '../lib/team'
+import Analyst from './team/Analyst'
 import SocialManager from './team/SocialManager'
 
 /** The PREVIEW team members. Early versions: they draft, nothing is posted or sent anywhere. */
@@ -27,6 +28,7 @@ export default function Team() {
       </section>
       <div className="mx-auto max-w-6xl space-y-16 px-5">
         <Member id="social"><SocialManager /></Member>
+        <Member id="analyst"><Analyst /></Member>
       </div>
     </div>
   )
