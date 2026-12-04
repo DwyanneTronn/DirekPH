@@ -1,6 +1,6 @@
 # Morning report
 
-Branch `demo-upgrade`, 14 commits ahead of `main`, nothing pushed. All 9 tasks are done and checked off in both `TASKS.md` and your `../tasks.md`. Each task is its own commit, so any one can be reverted on its own.
+Branch `demo-upgrade`, 15 commits ahead of `main`, nothing pushed. All 9 tasks are done and checked off in both `TASKS.md` and your `../tasks.md`. Each task is its own commit, so any one can be reverted on its own.
 
 ## Try it (2 commands)
 
