@@ -11,7 +11,8 @@ It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo 
 brew install ffmpeg            # Mac   (Windows: winget install ffmpeg)
 
 # 2. Python 3.10+
-cd direk
+git clone https://github.com/DwyanneTronn/DirekPH.git
+cd DirekPH
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -55,5 +56,7 @@ direk/media.py      FFmpeg: keyframes, audio, ASS captions, render
 static/index.html   The whole mobile-first UI
 scripts/make_samples.sh  Placeholder clips + generated music bed
 ```
+
+Testing: see [TESTING.md](TESTING.md) (demo mode, fake Grok, real Grok).
 
 Privacy: raw uploads are deleted after analysis/export unless `DIREK_KEEP_RAW=1`. Only keyframes and transcripts are sent to Grok, never full videos.

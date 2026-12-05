@@ -113,7 +113,11 @@ def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> li
     words = text.split()
     if not words:
         return []
-    chunks = [" ".join(words[i:i + words_per]) for i in range(0, len(words), words_per)]
+    groups = [words[i:i + words_per] for i in range(0, len(words), words_per)]
+    if len(groups) > 1 and len(groups[-1]) == 1:   # no single orphan word on screen
+        last = groups.pop()
+        groups[-1] += last
+    chunks = [" ".join(g) for g in groups]
     span = (end - start) / len(chunks)
     return [{"start": start + i * span, "end": start + (i + 1) * span, "text": c} for i, c in enumerate(chunks)]
 
