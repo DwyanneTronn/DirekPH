@@ -65,7 +65,7 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     scope = ai.start_scope()
     out = work / "reel.mp4"
     res = pipeline.make_reel(
-        paths, config, title=project["title"], length_sec=project["target_length_sec"],
+        paths, config, title="" if project["title"] == "Untitled edit" else project["title"], length_sec=project["target_length_sec"],
         captions=project["captions"], mood=styles.music_mood(project["music_mood"], config) or "",
         work=work / "r", out=out, music_dir=MUSIC, say=log.say)
 

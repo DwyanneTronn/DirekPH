@@ -136,26 +136,34 @@ alter table public.clips            enable row level security;
 alter table public.reference_videos enable row level security;
 alter table public.jobs             enable row level security;
 
+drop policy if exists profiles_select on public.profiles;
 create policy profiles_select on public.profiles for select using (id = auth.uid());
+drop policy if exists profiles_update on public.profiles;
 create policy profiles_update on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
 
+drop policy if exists styles_read on public.styles;
 create policy styles_read on public.styles for select to authenticated using (true);
 
+drop policy if exists projects_all on public.projects;
 create policy projects_all on public.projects for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- Child tables: allowed when the parent project belongs to the user.
+drop policy if exists clips_all on public.clips;
 create policy clips_all on public.clips for all
   using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()))
   with check (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
 
+drop policy if exists refs_all on public.reference_videos;
 create policy refs_all on public.reference_videos for all
   using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()))
   with check (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
 
 -- Users can read their jobs and queue a new one; only the worker (service role) updates them.
+drop policy if exists jobs_select on public.jobs;
 create policy jobs_select on public.jobs for select
   using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
+drop policy if exists jobs_insert on public.jobs;
 create policy jobs_insert on public.jobs for insert
   with check (status = 'queued' and progress = 0
               and exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
@@ -168,17 +176,21 @@ insert into storage.buckets (id, name, public) values
   ('renders',    'renders',    false)
 on conflict (id) do nothing;
 
+drop policy if exists "own raw clips" on storage.objects;
 create policy "own raw clips" on storage.objects for all to authenticated
   using (bucket_id = 'raw-clips' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'raw-clips' and (storage.foldername(name))[1] = auth.uid()::text);
 
+drop policy if exists "own references" on storage.objects;
 create policy "own references" on storage.objects for all to authenticated
   using (bucket_id = 'references' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'references' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- Renders are written by the worker; users may only read (signed URLs) and delete their own.
+drop policy if exists "read own renders" on storage.objects;
 create policy "read own renders" on storage.objects for select to authenticated
   using (bucket_id = 'renders' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "delete own renders" on storage.objects;
 create policy "delete own renders" on storage.objects for delete to authenticated
   using (bucket_id = 'renders' and (storage.foldername(name))[1] = auth.uid()::text);
 
