@@ -47,7 +47,10 @@
           "savePhotosPermission": "Direk saves your finished reels to Photos."
         }
       ],
-      "expo-video"
+      "expo-video",
+      "expo-web-browser",
+      "expo-font",
+      "expo-splash-screen"
     ],
     "experiments": {
       "typedRoutes": false
