@@ -1,5 +1,7 @@
 # Direk — your AI producer (buildathon MVP)
 
+**Phone app (React Native / Expo):** see [MOBILE.md](MOBILE.md) to run it on your iPhone or send it to friends.
+
 Direk learns a Filipino creator's style, shows them what's trending and how to do it their own way, helps them handle sponsors without selling out, plans the shoot in Taglish, and edits their phone clips into a vertical reel in their look.
 
 It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo mode** with canned Taglish answers, so the whole flow works offline.

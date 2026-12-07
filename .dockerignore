@@ -1,0 +1,7 @@
+.env
+.venv
+data
+mobile
+samples
+__pycache__
+*.zip
