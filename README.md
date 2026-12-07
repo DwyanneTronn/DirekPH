@@ -2,6 +2,8 @@
 
 Direk is an AI content team for Filipino creators. The **Director** learns your style and plans the shoot with you (by voice, in Taglish). The **Producer** checks your phone clips. The **Editor** cuts them into a captioned vertical reel in your look. Three more team members are in **Preview**: Social Manager (posting calendar), Analyst ("what's working") and Account Manager (brand deals).
 
+**Phone app (React Native / Expo):** see [MOBILE.md](MOBILE.md) to run it on your iPhone or send it to friends.
+
 It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo mode**: canned answers, real video editing, no API spend.
 
 ## Setup (about 5 minutes)
@@ -10,7 +12,9 @@ It runs on **Grok** (xAI API) and **FFmpeg**. With no API key it runs in **demo 
 # 1. Tools: FFmpeg, Python 3.10+, Node 20+
 brew install ffmpeg node
 
-# 2. Python
+# 2. Python 3.10+
+git clone https://github.com/DwyanneTronn/DirekPH.git
+cd DirekPH
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -107,3 +111,7 @@ static/index.html   The original 5-tab UI (/classic/)
 ```
 
 Design notes and brand kit options: see `BRANDING.md`, or `/brand` in the app.
+
+Testing: see [TESTING.md](TESTING.md) (demo mode, fake Grok, real Grok).
+
+Privacy: raw uploads are deleted after analysis/export unless `DIREK_KEEP_RAW=1`. Only keyframes and transcripts are sent to Grok, never full videos.

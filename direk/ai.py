@@ -7,6 +7,7 @@ empty) to run the whole app with canned Taglish answers and no network.
 from __future__ import annotations
 
 import base64
+import contextvars
 import json
 import os
 import re
@@ -22,6 +23,26 @@ MOCK = os.getenv("DIREK_MOCK", "0") == "1" or not XAI_KEY
 
 # Running total of tokens, so you can show cost per reel in the demo.
 USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0}
+# Per-request/per-job counter (each request or background job sets its own).
+_SCOPE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("direk_usage", default=None)
+
+# Rough price for the peso cost meter. Set these to the real rates of the model you use.
+PRICE_IN = float(os.getenv("XAI_PRICE_IN_PER_M", "0.20"))     # USD per 1M input tokens
+PRICE_OUT = float(os.getenv("XAI_PRICE_OUT_PER_M", "0.50"))   # USD per 1M output tokens
+PRICE_SEARCH = float(os.getenv("XAI_PRICE_PER_SEARCH", "0.005"))
+PHP_PER_USD = float(os.getenv("PHP_PER_USD", "58"))
+
+
+def start_scope() -> dict:
+    d = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "searches": 0}
+    _SCOPE.set(d)
+    return d
+
+
+def pesos(u: dict) -> float:
+    usd = (u.get("prompt_tokens", 0) * PRICE_IN + u.get("completion_tokens", 0) * PRICE_OUT) / 1e6 \
+        + u.get("searches", 0) * PRICE_SEARCH
+    return round(usd * PHP_PER_USD, 2)
 
 
 class AIError(RuntimeError):
@@ -32,11 +53,17 @@ def _headers():
     return {"Authorization": f"Bearer {XAI_KEY}", "Content-Type": "application/json"}
 
 
-def _track(usage: dict | None):
-    USAGE["calls"] += 1
-    if usage:
-        USAGE["prompt_tokens"] += usage.get("prompt_tokens") or usage.get("input_tokens") or 0
-        USAGE["completion_tokens"] += usage.get("completion_tokens") or usage.get("output_tokens") or 0
+def _track(usage: dict | None, search: bool = False):
+    pin = (usage or {}).get("prompt_tokens") or (usage or {}).get("input_tokens") or 0
+    pout = (usage or {}).get("completion_tokens") or (usage or {}).get("output_tokens") or 0
+    for d in (USAGE, _SCOPE.get()):
+        if d is None:
+            continue
+        d["calls"] = d.get("calls", 0) + 1
+        d["prompt_tokens"] = d.get("prompt_tokens", 0) + pin
+        d["completion_tokens"] = d.get("completion_tokens", 0) + pout
+        if search:
+            d["searches"] = d.get("searches", 0) + 1
 
 
 def image_part(path: Path) -> dict:
@@ -99,7 +126,7 @@ def search_x(prompt: str) -> tuple[str, list[str]]:
     if r.status_code != 200:
         raise AIError(f"Grok search returned {r.status_code}: {r.text[:300]}")
     data = r.json()
-    _track(data.get("usage"))
+    _track(data.get("usage"), search=True)
     text = data.get("output_text") or ""
     if not text:
         for item in data.get("output", []):

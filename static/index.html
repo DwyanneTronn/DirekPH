@@ -152,7 +152,10 @@ function go(t) {
   window.scrollTo(0, 0);
 }
 
+const INVITE = new URLSearchParams(location.search).get('invite') || localStorage.getItem('direk.invite') || '';
+if (INVITE) localStorage.setItem('direk.invite', INVITE);
 async function api(path, opts = {}) {
+  opts.headers = { ...(opts.headers || {}), 'X-Direk-Invite': INVITE };
   const r = await fetch(path, opts);
   let d; try { d = await r.json(); } catch { d = {}; }
   if (!r.ok) throw new Error(d.error || d.detail || `Error ${r.status}`);
@@ -308,12 +311,21 @@ $('#editBtn').onclick = () => busy($('#editBtn'), 'Editing… (about 1 minute)',
   if (!f.length) throw new Error('Pick your clips first.');
   const fd = new FormData(); [...f].forEach(x => fd.append('files', x));
   fd.append('watermark', $('#wm').checked ? 'made with Direk' : '');
-  const r = await api('/api/edit', { method: 'POST', body: fd });
+  const { job } = await api('/api/edit', { method: 'POST', body: fd });
+  let st;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 1500));
+    st = await api('/api/jobs/' + job);
+    $('#editBtn').innerHTML = `<span class="spin"></span>${esc(st.step || 'Editing…')}`;
+    if (st.status === 'done') break;
+    if (st.status === 'error') throw new Error(st.error || 'The edit failed.');
+  }
+  const r = st.result;
   $('#resultCard').hidden = false;
   $('#resultCard').innerHTML = `
     <h2>Your reel</h2>
     <video src="${r.video}" controls playsinline autoplay muted loop></video>
-    <p class="muted">${r.duration}s · ${r.edl.length} cuts · ${r.music ? 'music: ' + esc(r.music) : 'no music track'} · done in ${r.seconds_taken}s · ${r.tokens.calls} Grok calls, ${r.tokens.prompt_tokens + r.tokens.completion_tokens} tokens</p>
+    <p class="muted">${r.duration}s · ${r.edl.length} cuts · ${r.music ? 'music: ' + esc(r.music) : 'no music track'} · done in ${r.seconds_taken}s · ${r.tokens.calls} Grok calls · about ₱${r.cost_pesos}</p>
     <a class="btn" style="display:block;text-align:center;text-decoration:none" href="${r.video}" download="direk-reel.mp4">Download mp4</a>
     <div class="row" style="margin-top:10px"><a href="${r.srt}" download>captions.srt</a> · <a href="${r.edl_url}" download>edit list (JSON)</a> <span class="muted">to finish in CapCut</span></div>
     <details style="margin-top:10px"><summary class="muted">Why these cuts?</summary><pre>${esc(r.edl.map(s => `${s.purpose}\t${s.clip} ${s.start}-${s.end}s\t${s.caption || ''}`).join('\n'))}</pre></details>`;
