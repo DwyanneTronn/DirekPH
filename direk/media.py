@@ -125,17 +125,38 @@ def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> li
 
 # ------------------------------------------------------------------ render
 
+GRADES = {   # per-shot colour grade, applied after the crop
+    "warm": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.05:gs=0.01:bs=-0.05",
+    "punchy": "eq=contrast=1.14:saturation=1.28:brightness=0.01",
+    "film": "eq=contrast=1.06:saturation=0.88,colorbalance=rs=0.04:bs=-0.03",
+}
+
+
+def shot_filter(index: int, grade: str = "none", letterbox: bool = False, punch_in: bool = False) -> str:
+    """Video filter for one shot: fill 1080x1920, optional punch-in, grade, cinematic bars."""
+    zoom = ""
+    if punch_in and index % 2 == 1:                     # quick zoom: every other shot is pushed in 8%
+        zoom = f"crop=iw/1.08:ih/1.08,scale={W}:{H},"
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},{zoom}"
+          f"setsar=1,fps={FPS}")
+    if grade in GRADES:
+        vf += "," + GRADES[grade]
+    if letterbox:
+        bar = int(H * 0.11)
+        vf += f",drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill,drawbox=x=0:y=ih-{bar}:w=iw:h={bar}:color=black:t=fill"
+    return vf + ",format=yuv420p"
+
+
 def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out: Path,
            music_dir: Path | None = None, music_mood: str = "", watermark: str = "", log=None,
-           preset: str = "veryfast") -> dict:
+           preset: str = "veryfast", grade: str = "none", letterbox: bool = False,
+           punch_in: bool = False, words_per: int | None = None) -> dict:
     """Cut per EDL, normalise to 1080x1920, burn styled captions, add music bed.
 
     log: optional callable(str) that receives human-readable progress lines.
     """
     log = log or (lambda _msg: None)
     work.mkdir(parents=True, exist_ok=True)
-    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-          f"setsar=1,fps={FPS},format=yuv420p")
     jobs = []                                          # (index, seg, src, start, dur, has_audio)
     for i, seg in enumerate(edl):
         src = clips.get(seg["clip"])
@@ -155,7 +176,7 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
         if not has_audio:
             cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         cmd += ["-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
-                "-vf", vf, "-c:v", "libx264", "-preset", preset, "-crf", "21",
+                "-vf", shot_filter(i, grade, letterbox, punch_in), "-c:v", "libx264", "-preset", preset, "-crf", "21",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest", str(part)]
         run(cmd)
         log(f"Cut shot {i + 1}/{len(edl)}: {seg['clip']} {start:.1f}s to {start + dur:.1f}s")
@@ -168,7 +189,7 @@ def render(edl: list[dict], clips: dict[str, Path], style: dict, work: Path, out
     for (i, seg, _src, _start, dur, _a), part in zip(jobs, cut_parts, strict=True):
         real = probe(part)["duration"] or dur
         captions += [dict(c, hook=(i == 0)) for c in chunk_caption(seg.get("caption", ""), t, t + real,
-                                                                   3 if i == 0 else 4)]
+                                                                   words_per or (3 if i == 0 else 4))]
         parts.append(part)
         t += real
     if not parts:
