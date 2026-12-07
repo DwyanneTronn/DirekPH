@@ -1,11 +1,15 @@
 import { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+// Brand kit "Kape't Gatas" (same colours as the website): cream paper, walnut ink, terracotta actions.
 export const C = {
-  bg: '#0f0e13', card: '#1a1820', deep: '#121117', line: '#2c2934', ink: '#f4f1ea', dim: '#a6a2af',
-  acc: '#ffd23f', hot: '#ff5a5f', ok: '#4ade80',
+  bg: '#f3ecdf', card: '#fbf7ef', deep: '#efe5d3', line: '#ddd0b9', ink: '#2a241d', dim: '#6f6455',
+  acc: '#b04c2f', hot: '#9c3f25', ok: '#4f6b3a',
+  amber: '#e3b04b', sky: '#a9c6dd', sage: '#a3b18a', paper: '#fbf7ef',
 };
+const SERIF = Platform.select({ ios: 'Georgia-Bold', default: 'serif' });
+const HARD = { shadowColor: C.ink, shadowOffset: { width: 3, height: 3 }, shadowOpacity: 1, shadowRadius: 0, elevation: 3 } as const;
 
 export function Screen({ children, title, sub }: { children: ReactNode; title: string; sub?: string }) {
   const insets = useSafeAreaInsets();
@@ -38,7 +42,7 @@ export function Button({ title, onPress, busy, ghost, disabled }: { title: strin
       style={({ pressed }) => [s.btn, ghost && s.ghost, (pressed || off) && { opacity: 0.6 }]}>
       {busy ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <ActivityIndicator color={ghost ? C.ink : '#111'} />
+          <ActivityIndicator color={ghost ? C.ink : C.paper} />
           {typeof busy === 'string' ? <Text style={[s.btnT, ghost && { color: C.ink }]}>{busy}</Text> : null}
         </View>
       ) : <Text style={[s.btnT, ghost && { color: C.ink, fontWeight: '600' }]}>{title}</Text>}
@@ -50,7 +54,7 @@ export function Field(props: TextInputProps & { label?: string }) {
   return (
     <View style={{ marginTop: 10 }}>
       {props.label ? <Text style={s.label}>{props.label}</Text> : null}
-      <TextInput placeholderTextColor="#6f6b78" {...props} style={[s.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, props.style]} />
+      <TextInput placeholderTextColor="#9a8f7d" {...props} style={[s.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, props.style]} />
     </View>
   );
 }
@@ -58,8 +62,8 @@ export function Field(props: TextInputProps & { label?: string }) {
 export function Chip({ children, onPress, on }: { children: ReactNode; onPress?: () => void; on?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityState={onPress ? { selected: !!on } : undefined} style={[s.chip, on && { backgroundColor: C.acc, borderColor: C.acc }]}>
-      <Text style={{ color: on ? '#111' : C.ink, fontSize: 13, fontWeight: on ? '700' : '400' }}>{children}</Text>
+      accessibilityState={onPress ? { selected: !!on } : undefined} style={[s.chip, on && { backgroundColor: C.amber, borderColor: C.ink }]}>
+      <Text style={{ color: C.ink, fontSize: 13, fontWeight: on ? '700' : '400' }}>{children}</Text>
     </Pressable>
   );
 }
@@ -77,17 +81,17 @@ export function Bullets({ items }: { items?: string[] }) {
 }
 
 export const s = StyleSheet.create({
-  title: { color: C.acc, fontSize: 30, fontWeight: '900', letterSpacing: -0.6, marginBottom: 4 },
+  title: { color: C.ink, fontFamily: SERIF, fontSize: 32, fontWeight: '700', letterSpacing: -0.5, marginBottom: 4 },
   lead: { color: C.dim, fontSize: 15, marginBottom: 14, lineHeight: 21 },
-  card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12 },
-  h: { color: C.ink, fontSize: 17, fontWeight: '700', marginBottom: 6 },
+  card: { backgroundColor: C.card, borderColor: C.ink, borderWidth: 1.5, borderRadius: 16, padding: 16, marginBottom: 14, ...HARD },
+  h: { color: C.ink, fontFamily: SERIF, fontSize: 18, fontWeight: '700', marginBottom: 6 },
   p: { color: C.ink, fontSize: 15, lineHeight: 21, marginBottom: 4 },
-  btn: { backgroundColor: C.acc, minHeight: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 12, paddingHorizontal: 16 },
-  ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
-  btnT: { color: '#111', fontSize: 16, fontWeight: '800' },
+  btn: { backgroundColor: C.acc, borderColor: C.ink, borderWidth: 1.5, minHeight: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 12, paddingHorizontal: 16, ...HARD },
+  ghost: { backgroundColor: C.card, shadowOpacity: 0, elevation: 0 },
+  btnT: { color: C.paper, fontSize: 16, fontWeight: '800' },
   label: { color: C.dim, fontSize: 13, marginBottom: 4 },
-  input: { backgroundColor: C.deep, color: C.ink, borderColor: C.line, borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 16 },
-  chip: { backgroundColor: C.deep, borderColor: C.line, borderWidth: 1, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  input: { backgroundColor: C.paper, color: C.ink, borderColor: C.ink, borderWidth: 1.5, borderRadius: 12, padding: 12, fontSize: 16 },
+  chip: { backgroundColor: C.deep, borderColor: C.line, borderWidth: 1.5, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
   err: { color: C.hot, marginTop: 10, fontSize: 14 },
   score: { color: C.acc, fontWeight: '800' },
 });

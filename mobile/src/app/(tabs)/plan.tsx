@@ -57,16 +57,16 @@ export default function PlanScreen() {
           {ctx.sponsor ? <P style={pin}>Sponsor: <Text style={{ fontWeight: '700' }}>{ctx.sponsor}</Text></P> : null}
           <View style={{ gap: 8, marginTop: 4 }}>
             {msgs.map((m, i) => (
-              <View key={i} style={[bubble, m.role === 'user' ? { alignSelf: 'flex-end', backgroundColor: C.acc, borderBottomRightRadius: 4 }
-                : { alignSelf: 'flex-start', backgroundColor: '#27242f', borderBottomLeftRadius: 4 }]}>
-                <Text style={{ color: m.role === 'user' ? '#111' : C.ink, fontSize: 15 }}>{m.content}</Text>
+              <View key={i} style={[bubble, m.role === 'user' ? { alignSelf: 'flex-end', backgroundColor: C.amber, borderBottomRightRadius: 4 }
+                : { alignSelf: 'flex-start', backgroundColor: C.deep, borderBottomLeftRadius: 4 }]}>
+                <Text style={{ color: C.ink, fontSize: 15 }}>{m.content}</Text>
               </View>
             ))}
             {busy ? <Text style={{ color: C.dim }}>Direk is typing…</Text> : null}
           </View>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
             <TextInput value={text} onChangeText={setText} onSubmitEditing={send} placeholder="Type your answer…" returnKeyType="send"
-              placeholderTextColor="#6f6b78" style={[s.input, { flex: 1 }]} />
+              placeholderTextColor="#9a8f7d" style={[s.input, { flex: 1 }]} />
             <Pressable onPress={send} style={[s.btn, { marginTop: 0, paddingHorizontal: 18 }]}><Text style={s.btnT}>Send</Text></Pressable>
           </View>
           <Button ghost title="Start over" onPress={over} />

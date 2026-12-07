@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Button, Card, Err, Field, H, P, Screen } from '../components/ui';
+import { Button, C, Card, Err, Field, H, P, Screen } from '../components/ui';
 import { api, getSettings, saveSettings } from '../lib/api';
 import { useStore } from '../lib/store';
 
@@ -52,7 +52,7 @@ export default function Settings() {
         <Field label="Invite code" value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false}
           placeholder="from Dwyanne" />
         <Button title="Save and test connection" onPress={save} busy={busy} />
-        {msg ? <P style={{ color: '#4ade80', marginTop: 10 }}>{msg}</P> : null}
+        {msg ? <P style={{ color: C.ok, marginTop: 10 }}>{msg}</P> : null}
         <Err text={err} />
       </Card>
       <Card>

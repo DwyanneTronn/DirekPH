@@ -12,7 +12,7 @@ export default function TabsLayout() {
       headerShown: false,
       tabBarActiveTintColor: C.acc,
       tabBarInactiveTintColor: C.dim,
-      tabBarStyle: { backgroundColor: C.card, borderTopColor: C.line },
+      tabBarStyle: { backgroundColor: C.card, borderTopColor: C.ink, borderTopWidth: 1.5 },
       sceneStyle: { backgroundColor: C.bg },
     }}>
       <Tabs.Screen name="index" options={{ title: 'Style', tabBarIcon: icon('color-palette-outline') }} />

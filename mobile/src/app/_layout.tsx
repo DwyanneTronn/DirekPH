@@ -6,7 +6,7 @@ import { StoreProvider } from '../lib/store';
 export default function Root() {
   return (
     <StoreProvider>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings',

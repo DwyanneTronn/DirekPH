@@ -6,7 +6,7 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "ph.direk.app",
@@ -20,7 +20,7 @@
     "android": {
       "package": "ph.direk.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0f0e13",
+        "backgroundColor": "#f3ecdf",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
