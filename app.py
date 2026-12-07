@@ -369,6 +369,16 @@ def reels(u: User = Depends(current_user)):
     return out
 
 
+@app.get("/files/{job}/{name}")
+def studio_files(job: str, name: str):
+    """Studio (web) render outputs: reel, captions, cover. They live under the demo user."""
+    jobs = (DATA / "jobs").resolve()
+    p = (jobs / job / name).resolve()
+    if not str(p).startswith(str(jobs)) or not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
 @app.get("/files/{uid}/{job}/{name}")
 def files(uid: str, job: str, name: str):
     # Job ids are long and random, so links work in the phone's video player without headers.
