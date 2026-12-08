@@ -6,8 +6,8 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { PhoneFrame } from '../../components/PhoneFrame';
-import { Button, C, Card, Err, F, H, P, Row, Chip, Screen, Skeleton, success } from '../../components/ui';
-import { deleteProject, friendlyError, Job, latestJob, Project, getProject, signedUrl } from '../../lib/data';
+import { Button, C, Card, Err, F, Field, H, P, Row, Chip, Screen, Skeleton, success } from '../../components/ui';
+import { deleteProject, friendlyError, renameProject, Job, latestJob, Project, getProject, signedUrl } from '../../lib/data';
 
 function Player({ url }: { url: string }) {
   const player = useVideoPlayer(url, p => { p.loop = true; p.play(); });
@@ -23,6 +23,7 @@ export default function Result() {
   const [why, setWhy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState<'save' | 'share' | 'delete' | false>(false);
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export default function Result() {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
       if (!perm.granted) { setNote('Allow Direk to add to Photos in Settings to save reels.'); return; }
       await MediaLibrary.Asset.create((await download()).uri);
-      success(); setNote('Saved to your camera roll.');
+      success(); setNote('Downloaded. Find it in your Photos app.');
     } catch (e) { setNote(null); setErr(`Could not save: ${friendlyError(e)}`); } finally { setBusy(false); }
   }
 
@@ -62,6 +63,13 @@ export default function Result() {
       if (Platform.OS === 'web' || !(await Sharing.isAvailableAsync())) { setNote('Sharing is not available on this device.'); return; }
       await Sharing.shareAsync((await download()).uri, { mimeType: 'video/mp4', dialogTitle: 'Share your reel' });
     } catch (e) { setErr(`Could not share: ${friendlyError(e)}`); } finally { setBusy(false); }
+  }
+
+  async function rename() {
+    if (renaming === null) return;
+    setBusy('save'); setErr(null);
+    try { setProject(await renameProject(id, renaming)); setRenaming(null); setNote('Renamed.'); }
+    catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
   }
 
   function remove() {
@@ -89,8 +97,12 @@ export default function Result() {
         {r.shots ? <Chip>{r.shots} shots</Chip> : null}
       </Row> : null}
 
-      <Button title="Save to Camera Roll" onPress={save} disabled={!url || !!busy} busy={busy === 'save' ? 'Saving…' : false} />
+      <Button title="Download to phone" onPress={save} disabled={!url || !!busy} busy={busy === 'save' ? 'Saving…' : false} />
       <Button title="Share" ghost onPress={share} disabled={!url || !!busy} busy={busy === 'share' ? 'Preparing…' : false} />
+      {renaming === null
+        ? <Button title="Rename" ghost onPress={() => setRenaming(project?.title === 'Untitled edit' ? '' : project?.title ?? '')} disabled={!!busy} />
+        : <View><Field value={renaming} onChangeText={setRenaming} placeholder="Name this edit" maxLength={80} autoFocus />
+            <Row style={{ marginTop: 8 }}><Button title="Save name" onPress={rename} style={{ flex: 1 }} /><Button title="Cancel" ghost onPress={() => setRenaming(null)} style={{ flex: 1 }} /></Row></View>}
       <Button title="Re-edit with another style" amber onPress={() => router.push({ pathname: '/new', params: { project: id } })} disabled={!!busy} />
       <Button title="Delete" ghost onPress={remove} disabled={!!busy} busy={busy === 'delete' ? 'Deleting…' : false} />
       {note ? <P dim style={{ marginTop: 8 }}>{note}</P> : null}

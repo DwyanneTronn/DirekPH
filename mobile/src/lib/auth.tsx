@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js';
 import { makeRedirectUri } from 'expo-auth-session';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,8 +8,17 @@ import { configured, supabase } from './supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
-/** Where Supabase sends the user back to. In Expo Go this is exp://<laptop-ip>:8081/--/auth-callback. */
-export const redirectUri = () => makeRedirectUri({ scheme: 'direk', path: 'auth-callback' });
+/**
+ * Where Supabase sends the user back to after sign-in.
+ *
+ * Supabase refuses to redirect to home-network addresses (192.168.x.x, 10.x.x.x), so in Expo Go we use a fixed
+ * exp://localhost address instead. The sign-in browser on iPhone captures the return by its exp:// scheme and
+ * never loads the host, so it still lands back in the app. In a real build it is direk://auth-callback.
+ */
+export const redirectUri = () =>
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+    ? 'exp://localhost:8081/--/auth-callback'
+    : makeRedirectUri({ scheme: 'direk', path: 'auth-callback' });
 
 type Auth = {
   session: Session | null;

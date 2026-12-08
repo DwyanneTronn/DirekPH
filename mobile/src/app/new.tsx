@@ -12,6 +12,28 @@ import {
 import { MOODS, PRESET_PREVIEW } from '../lib/presets';
 import { HARD } from '../lib/theme';
 
+const SWATCHES = ['#FFFFFF', '#FFE14D', '#FFB703', '#FF5D5D', '#FF8FB1', '#6EE7A8', '#5CC8FF', '#111111'];
+const EMOJI: { id: 'none' | 'some' | 'lots' | null; label: string }[] = [
+  { id: null, label: 'Style default' }, { id: 'none', label: 'None' }, { id: 'some', label: 'Some' }, { id: 'lots', label: 'Lots' },
+];
+
+function Swatches({ value, onChange }: { value: string | null; onChange: (c: string | null) => void }) {
+  const [text, setText] = useState('');
+  return (
+    <View>
+      <Row>
+        <Chip on={value === null} onPress={() => onChange(null)}>Style default</Chip>
+        {SWATCHES.map(c => (
+          <Pressable key={c} onPress={() => { tap(); onChange(c); }} accessibilityLabel={`Colour ${c}`} accessibilityState={{ selected: value === c }}
+            style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: c, borderWidth: value === c ? 4 : 1.5, borderColor: value === c ? C.acc : C.ink }} />
+        ))}
+      </Row>
+      <Field value={text} onChangeText={t => { setText(t); const v = t.startsWith('#') ? t : `#${t}`; if (/^#[0-9a-fA-F]{6}$/.test(v)) onChange(v.toUpperCase()); }}
+        placeholder="Or type a hex colour, e.g. #00C2A8" autoCapitalize="characters" maxLength={7} />
+    </View>
+  );
+}
+
 const STEPS = ['Clips', 'Style', 'Options', 'Edit'];
 const REFERENCE = 'reference';
 
@@ -51,6 +73,9 @@ export default function NewEdit() {
   const [captions, setCaptions] = useState(true);
   const [mood, setMood] = useState<Project['music_mood']>('chill');
   const [title, setTitle] = useState('');
+  const [capColor, setCapColor] = useState<string | null>(null);
+  const [hlColor, setHlColor] = useState<string | null>(null);
+  const [emoji, setEmoji] = useState<'none' | 'some' | 'lots' | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const projectRef = useRef<Project | null>(null);
@@ -65,6 +90,7 @@ export default function NewEdit() {
         const p = await getProject(existingId);
         projectRef.current = p; setProject(p);
         setTitle(p.title === 'Untitled edit' ? '' : p.title); setLength(p.target_length_sec); setCaptions(p.captions); setMood(p.music_mood);
+        setCapColor(p.caption_color); setHlColor(p.highlight_color); setEmoji(p.emoji_use);
         setChoice(p.reference_mode ? REFERENCE : p.style_id); setCustom(p.custom_style); setConfirmed(!!p.custom_style && p.reference_mode);
         const cs = await listClips(p.id);
         setClips(await Promise.all(cs.map(async c => ({
@@ -197,6 +223,7 @@ export default function NewEdit() {
       await updateProject(project.id, {
         title: title.trim() || 'Untitled edit', style_id: choice === REFERENCE ? null : choice, reference_mode: choice === REFERENCE,
         target_length_sec: length, captions, music_mood: mood, status: 'queued',
+        caption_color: capColor, highlight_color: hlColor, emoji_use: emoji,
       });
       await createJob(project.id, 'render');
       router.replace(`/processing/${project.id}`);
@@ -250,7 +277,7 @@ export default function NewEdit() {
           <Text style={{ fontFamily: F.display, fontSize: 24, color: C.ink }}>Pick a style</Text>
           <P dim>Swipe to preview. Previews are real renders of each style.</P>
           {styles === null ? <Skeleton style={{ height: 380, marginTop: 10 }} /> : (
-            <FlatList horizontal data={[...styles, { id: REFERENCE } as Style]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
+            <FlatList horizontal data={[{ id: REFERENCE } as Style, ...styles]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 12, paddingVertical: 14, paddingRight: 8 }} snapToInterval={cardW + 12} decelerationRate="fast"
               renderItem={({ item }) => {
                 const on = choice === item.id;
@@ -278,7 +305,7 @@ export default function NewEdit() {
           {choice === REFERENCE && (
             <Card>
               <H>Reference videos</H>
-              <P dim>Use your own videos, or ones you have the rights to. Direk looks at the pace, captions and opening, not the footage itself.</P>
+              <P dim>Add a video whose style you love, like a golf reel you want yours to feel like. Direk copies its pace, captions and opening, then edits YOUR clips that way. Use your own videos or ones you have the rights to.</P>
               {refs.map((r, i) => (
                 <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
                   <View style={{ width: 40, aspectRatio: 9 / 16, borderRadius: 8, overflow: 'hidden', borderWidth: 1.5, borderColor: C.ink, backgroundColor: C.deep }}>
@@ -335,6 +362,22 @@ export default function NewEdit() {
               <Switch value={captions} onValueChange={v => { tap(); setCaptions(v); }} trackColor={{ true: C.acc, false: C.line }} thumbColor={C.paper} />
             </View>
           </Card>
+          {captions ? (
+            <Card>
+              <H>Caption colour</H>
+              <Swatches value={capColor} onChange={setCapColor} />
+              <View style={{ height: 14 }} />
+              <H>Opening-line colour</H>
+              <Swatches value={hlColor} onChange={setHlColor} />
+              <View style={{ height: 14 }} />
+              <H>Emoji</H>
+              <Row>{EMOJI.map(e => <Chip key={String(e.id)} on={emoji === e.id} onPress={() => setEmoji(e.id)}>{e.label}</Chip>)}</Row>
+              <View style={{ marginTop: 14, borderRadius: 14, backgroundColor: C.ink, padding: 18, alignItems: 'center' }}>
+                <Text style={{ fontFamily: F.sansBold, fontSize: 26, color: capColor ?? '#FFFFFF' }}>Nice drive ⛳</Text>
+                <Text style={{ fontFamily: F.sansBold, fontSize: 26, color: hlColor ?? '#FFD23F', marginTop: 4 }}>Opening line 🔥</Text>
+              </View>
+            </Card>
+          ) : null}
           <Card>
             <H>Music</H>
             <Row>{MOODS.map(m => <Chip key={m.id} on={mood === m.id} onPress={() => setMood(m.id)}>{m.label}</Chip>)}</Row>

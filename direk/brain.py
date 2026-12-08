@@ -155,6 +155,13 @@ def sponsor_fit(brief: str, profile: dict) -> dict:
 
 # ---------------------------------------------------------------- 5. edit list
 
+def _emoji_rule(profile: dict) -> str:
+    use = ((profile.get("caption_style") or {}).get("emoji_use") or "some").lower()
+    return {"none": "Never use emoji in captions.",
+            "lots": "End nearly every caption with 1-2 fitting emoji (e.g. ⛳🔥💪), real unicode emoji, never :shortcodes:.",
+            }.get(use, "End about one in three captions with a single fitting emoji, real unicode emoji, never :shortcodes:.")
+
+
 def edit_list(plan: dict, profile: dict, clips: list[dict], avoid_hooks: list[dict] | None = None) -> list[dict]:
     """clips: [{name, duration, transcript_segments, frames: [Path]}] -> EDL.
 
@@ -168,7 +175,7 @@ def edit_list(plan: dict, profile: dict, clips: list[dict], avoid_hooks: list[di
         "\nStyle profile:\n" + json.dumps(profile, ensure_ascii=False) +
         f"\nTarget length: {target}s (stay within +-15%). Average shot length should be near "
         f"{profile.get('avg_shot_seconds', 2)}s. The FIRST segment is the hook: the strongest, most "
-        "visual or surprising moment. Cut dead air. Captions short (max ~8 words), in the creator's "
+        "visual or surprising moment. Cut dead air. " + _emoji_rule(profile) + " Captions short (max ~8 words), in the creator's "
         "language mix and casing. Return JSON: "
         '{"segments": [{"clip": "<file name>", "start": 0.0, "end": 2.0, "purpose": "hook|story|payoff|sponsor|outro", '
         '"caption": "..."}]}\nClips follow (keyframe filenames include the timestamp in seconds):')}]

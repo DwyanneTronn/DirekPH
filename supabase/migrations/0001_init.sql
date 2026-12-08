@@ -248,3 +248,9 @@ begin
 end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Creator's own caption choices (override the style). Safe to re-run.
+alter table public.projects add column if not exists caption_color   text check (caption_color   ~ '^#[0-9A-Fa-f]{6}$');
+alter table public.projects add column if not exists highlight_color text check (highlight_color ~ '^#[0-9A-Fa-f]{6}$');
+alter table public.projects add column if not exists emoji_use       text check (emoji_use in ('none','some','lots'));

@@ -59,6 +59,10 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
         config = rows[0]["config"] if rows else styles.DEFAULT
         style_name = rows[0]["name"] if rows else "Clean Vlog"
     config = styles.normalise(config)
+    cap = config["caption"]                        # the creator's own colour / emoji picks beat the style's
+    for key, col in (("color", "caption_color"), ("highlight_color", "highlight_color"), ("emoji_use", "emoji_use")):
+        if project.get(col):
+            cap[key] = project[col]
 
     log.say(f"Downloading {len(clips)} clip{'s' if len(clips) != 1 else ''}…", 4)
     paths = _download_all("raw-clips", clips, work, "clip")

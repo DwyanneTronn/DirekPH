@@ -111,7 +111,12 @@ def write_ass(captions: list[dict], style: dict, out: Path):
 
 def chunk_caption(text: str, start: float, end: float, words_per: int = 4) -> list[dict]:
     """Split a segment's caption into short punchy chunks across its duration."""
-    words = text.split()
+    words = []
+    for w in text.split():                          # an emoji stays glued to the word before it
+        if words and not _re.sub(_EMOJI, "", w):
+            words[-1] += " " + w
+        else:
+            words.append(w)
     if not words:
         return []
     groups = [words[i:i + words_per] for i in range(0, len(words), words_per)]
@@ -308,11 +313,66 @@ def _for_text(font, text: str):
     return font
 
 
+import re as _re
+
+_EMOJI = _re.compile(
+    "(?:[\U0001F1E6-\U0001F1FF]{2}"
+    "|[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23ff\u24c2\u25aa-\u25fe\u2600-\u27bf"
+    "\u2934\u2935\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001F000-\U0001FAFF]"
+    "[\uFE0F\U0001F3FB-\U0001F3FF]*(?:\u200D[\u2600-\u27bf\U0001F000-\U0001FAFF][\uFE0F\U0001F3FB-\U0001F3FF]*)*)")
+EMOJI_FONT = "/System/Library/Fonts/Apple Color Emoji.ttc"   # bitmap font: only works at 160px, so we scale it
+_emoji_cache: dict = {}
+
+
+def _runs(text: str) -> list[tuple[bool, str]]:
+    """Split into [(is_emoji, text)] so emoji can be drawn in colour and words in the caption font."""
+    out, pos = [], 0
+    for m in _EMOJI.finditer(text):
+        if m.start() > pos:
+            out.append((False, text[pos:m.start()]))
+        out.append((True, m.group()))
+        pos = m.end()
+    if pos < len(text):
+        out.append((False, text[pos:]))
+    return out
+
+
+def _emoji_image(cluster: str, size: int):
+    """The emoji as a size x size RGBA image, or None if no colour emoji font is installed."""
+    key = (cluster, size)
+    if key in _emoji_cache:
+        return _emoji_cache[key]
+    img = None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        big = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(big).text((20, 10), cluster, font=ImageFont.truetype(EMOJI_FONT, 160), embedded_color=True)
+        box = big.getbbox()
+        if box:
+            img = big.crop(box)
+            scale = size / max(img.size)
+            img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.LANCZOS)
+    except Exception:
+        img = None
+    _emoji_cache[key] = img
+    return img
+
+
+def _width(draw, text: str, font) -> float:
+    w = 0.0
+    for is_emoji, run in _runs(text):
+        if is_emoji:
+            w += font.size * 1.05 if _emoji_image(run, 8) else 0
+        else:
+            w += draw.textlength(run, font=_for_text(font, run))
+    return w
+
+
 def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     lines, cur = [], ""
     for w in text.split():
         trial = f"{cur} {w}".strip()
-        if draw.textlength(trial, font=font) <= max_w or not cur:
+        if _width(draw, trial, font) <= max_w or not cur:
             cur = trial
         else:
             lines.append(cur)
@@ -321,19 +381,30 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
 
 
 def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: int = 0, stroke: int = 7):
-    """Full-frame transparent PNG with outlined, centred text."""
+    """Full-frame transparent PNG with outlined, centred text. Emoji are drawn in full colour."""
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    font = _for_text(font, text)
     lines = _wrap(d, text, font, W - 160)
     lh = int(font.size * 1.18)
     block = lh * len(lines)
     y = {"top": 260, "bottom": H - 360 - block}.get(y_anchor, (H - block) // 2) + margin_v
     for ln in lines:
-        x = (W - d.textlength(ln, font=font)) / 2
-        d.text((x + 4, y + 6), ln, font=font, fill=(0, 0, 0, 110), stroke_width=stroke, stroke_fill=(0, 0, 0, 110))
-        d.text((x, y), ln, font=font, fill=color, stroke_width=stroke, stroke_fill="black")
+        x = (W - _width(d, ln, font)) / 2
+        for is_emoji, run in _runs(ln):
+            if is_emoji:
+                em = _emoji_image(run, int(font.size * 1.05))
+                if em:
+                    shadow = Image.new("RGBA", em.size, (0, 0, 0, 0))
+                    shadow.putalpha(em.getchannel("A").point(lambda a: int(a * 0.45)))
+                    img.alpha_composite(shadow, (int(x) + 4, int(y + font.size * 0.05) + 6))
+                    img.alpha_composite(em, (int(x), int(y + font.size * 0.05)))
+                    x += font.size * 1.05
+                continue
+            f = _for_text(font, run)
+            d.text((x + 4, y + 6), run, font=f, fill=(0, 0, 0, 110), stroke_width=stroke, stroke_fill=(0, 0, 0, 110))
+            d.text((x, y), run, font=f, fill=color, stroke_width=stroke, stroke_fill="black")
+            x += d.textlength(run, font=f)
         y += lh
     img.save(out)
 

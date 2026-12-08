@@ -18,6 +18,7 @@ export type Project = {
   id: string; user_id: string; title: string; status: ProjectStatus; style_id: string | null; reference_mode: boolean;
   custom_style: CustomStyle | null; target_length_sec: 15 | 30 | 60; captions: boolean;
   music_mood: 'chill' | 'upbeat' | 'cinematic' | 'none'; created_at: string;
+  caption_color: string | null; highlight_color: string | null; emoji_use: 'none' | 'some' | 'lots' | null;
 };
 export type Clip = { id: string; project_id: string; storage_path: string; duration_sec: number; order: number };
 export type RefVideo = { id: string; project_id: string; storage_path: string };
@@ -61,6 +62,8 @@ export async function createProject(p: Partial<Project> = {}): Promise<Project> 
   if (error) throw error;
   return data as Project;
 }
+
+export const renameProject = (id: string, title: string) => updateProject(id, { title: title.trim() || 'Untitled edit' });
 
 export async function updateProject(id: string, patch: Partial<Project>): Promise<Project> {
   const { data, error } = await supabase.from('projects').update(patch).eq('id', id).select().single();
@@ -187,7 +190,7 @@ export async function getJob(id: string): Promise<Job> {
 
 /** Live updates for one job (Realtime), plus a slow poll as a safety net if the socket drops. */
 export function watchJob(id: string, onJob: (j: Job) => void): () => void {
-  const channel = supabase.channel(`job-${id}`)
+  const channel = supabase.channel(`job-${id}-${Math.random().toString(36).slice(2)}`)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'jobs', filter: `id=eq.${id}` },
       payload => onJob(payload.new as Job))
     .subscribe();
@@ -197,7 +200,7 @@ export function watchJob(id: string, onJob: (j: Job) => void): () => void {
 
 /** Any job of this user finishing (for the "your reel is ready" banner on Home). */
 export function watchAllJobs(onJob: (j: Job) => void): () => void {
-  const channel = supabase.channel('my-jobs')
+  const channel = supabase.channel(`my-jobs-${Math.random().toString(36).slice(2)}`)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'jobs' }, payload => onJob(payload.new as Job))
     .subscribe();
   return () => { supabase.removeChannel(channel); };
