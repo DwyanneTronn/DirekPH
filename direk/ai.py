@@ -11,6 +11,7 @@ import contextvars
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import httpx
@@ -71,15 +72,38 @@ def image_part(path: Path) -> dict:
     return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": "low"}}
 
 
+FALLBACK_MODEL = os.getenv("XAI_FALLBACK_MODEL", "")      # tried once if the main model stays busy
+_BUSY = (429, 500, 502, 503, 504)
+
+
+def _post_chat(body: dict) -> httpx.Response:
+    """POST with a few retries when the provider is busy (429/5xx) or slow."""
+    last: Exception | None = None
+    for wait in (0, 2, 5):
+        if wait:
+            time.sleep(wait)
+        try:
+            r = httpx.post(f"{XAI_BASE}/chat/completions", headers=_headers(), json=body, timeout=120)
+        except httpx.HTTPError as e:
+            last = e
+            continue
+        if r.status_code not in _BUSY:
+            return r
+        last = AIError(f"The AI service is busy ({r.status_code}): {r.text[:200]}")
+    raise AIError(f"Could not reach the AI service: {last}")
+
+
 def chat(messages: list[dict], model: str | None = None, temperature: float = 0.7) -> str:
-    """OpenAI-compatible chat completion against xAI."""
+    """OpenAI-compatible chat completion (xAI by default; any compatible provider via XAI_BASE_URL)."""
     body = {"model": model or MODEL, "messages": messages, "temperature": temperature}
     try:
-        r = httpx.post(f"{XAI_BASE}/chat/completions", headers=_headers(), json=body, timeout=180)
-    except httpx.HTTPError as e:
-        raise AIError(f"Could not reach Grok: {e}") from e
+        r = _post_chat(body)
+    except AIError:
+        if not FALLBACK_MODEL or FALLBACK_MODEL == body["model"]:
+            raise
+        r = _post_chat({**body, "model": FALLBACK_MODEL})
     if r.status_code != 200:
-        raise AIError(f"Grok returned {r.status_code}: {r.text[:400]}")
+        raise AIError(f"The AI service returned {r.status_code}: {r.text[:400]}")
     data = r.json()
     _track(data.get("usage"))
     return data["choices"][0]["message"]["content"]
@@ -92,14 +116,14 @@ def extract_json(text: str):
     if raw is None:
         start = min([i for i in (text.find("{"), text.find("[")) if i != -1], default=-1)
         if start == -1:
-            raise AIError("Grok did not return JSON. Try again.")
+            raise AIError("The AI did not return JSON. Try again.")
         raw = text[start:]
         end = max(raw.rfind("}"), raw.rfind("]"))
         raw = raw[: end + 1]
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
-        raise AIError(f"Grok returned malformed JSON: {e}") from e
+        raise AIError(f"The AI returned malformed JSON: {e}") from e
 
 
 def chat_json(system: str, user_content, model: str | None = None):
