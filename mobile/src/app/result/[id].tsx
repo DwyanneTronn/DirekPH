@@ -103,6 +103,7 @@ export default function Result() {
         ? <Button title="Rename" ghost onPress={() => setRenaming(project?.title === 'Untitled edit' ? '' : project?.title ?? '')} disabled={!!busy} />
         : <View><Field value={renaming} onChangeText={setRenaming} placeholder="Name this edit" maxLength={80} autoFocus />
             <Row style={{ marginTop: 8 }}><Button title="Save name" onPress={rename} style={{ flex: 1 }} /><Button title="Cancel" ghost onPress={() => setRenaming(null)} style={{ flex: 1 }} /></Row></View>}
+      <Button title="Edit timeline" onPress={() => router.push(`/timeline/${id}`)} disabled={!!busy} />
       <Button title="Re-edit with another style" amber onPress={() => router.push({ pathname: '/new', params: { project: id } })} disabled={!!busy} />
       <Button title="Delete" ghost onPress={remove} disabled={!!busy} busy={busy === 'delete' ? 'Deleting…' : false} />
       {note ? <P dim style={{ marginTop: 8 }}>{note}</P> : null}

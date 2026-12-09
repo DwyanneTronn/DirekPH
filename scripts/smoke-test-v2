@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# v2 smoke test, no phone and no Supabase: samples/style -> brand profile -> AI first cut (EDL) -> scripted user edit
+# made by the app's own TypeScript editing code -> validate + render in Python -> ffprobe the result.
+#   scripts/smoke-test-v2            # real Gemini key from worker/.env (a few API calls)
+#   scripts/smoke-test-v2 --mock     # canned AI answers, no key needed
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec .venv/bin/python scripts/smoke_v2.py "$@"
