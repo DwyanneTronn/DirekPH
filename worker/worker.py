@@ -17,7 +17,7 @@ from pathlib import Path  # noqa: E402
 
 from direk import ai  # noqa: E402
 
-from direk import brand, edl as edl_lib  # noqa: E402
+from direk import analyze, brand, edl as edl_lib  # noqa: E402
 
 from . import pipeline, store, styles  # noqa: E402
 
@@ -160,11 +160,58 @@ def handle_reference(job: dict, log: store.JobLog, work: Path):
     log.done(result={"style": card}, cost_php=ai.pesos(scope))
 
 
+def _own(job: dict, paths: list[str]) -> list[str]:
+    """The worker holds the service key, so it must never fetch a file the job's user does not own."""
+    for path in paths:
+        if not isinstance(path, str) or not path.startswith(f"{job['user_id']}/") or ".." in path:
+            raise RuntimeError("That file does not belong to this account.")
+    return paths
+
+
+def _save_profile(job: dict, name: str, source: str, cfg: dict) -> dict:
+    pid = (job.get("params") or {}).get("profile_id")
+    if pid:                                            # re-analyse into an existing profile of this user
+        rows = store.select("brand_profiles", id=f"eq.{pid}", user_id=f"eq.{job['user_id']}")
+        if rows:
+            return store.patch("brand_profiles", {"id": pid}, {"config": cfg, "source": source})[0]
+    return store.insert("brand_profiles", {"user_id": job["user_id"], "name": name[:60] or "My style", "source": source, "config": cfg})
+
+
+def handle_brand_videos(job: dict, log: store.JobLog, work: Path):
+    prm = job.get("params") or {}
+    paths = _own(job, list(prm.get("paths") or []))
+    if not 1 <= len(paths) <= 5:
+        raise RuntimeError("Use between 1 and 5 videos.")
+    log.say(f"Downloading {len(paths)} video{'s' if len(paths) != 1 else ''}…", 5)
+    local = []
+    for i, sp in enumerate(paths):
+        dest = work / "in" / f"v{i + 1}{Path(sp).suffix.lower() or '.mp4'}"
+        store.download("references", sp, dest)
+        local.append(dest)
+    scope = ai.start_scope()
+    cfg = analyze.profile_from_videos(local, work / "an", log.say)
+    row = _save_profile(job, prm.get("name") or "My style", "videos", cfg)
+    log.done(result={"profile_id": row["id"]}, cost_php=ai.pesos(scope), **metrics(scope, {}))
+
+
+def handle_brand_words(job: dict, log: store.JobLog, work: Path):
+    prm = job.get("params") or {}
+    log.say("Reading your description…", 30)
+    scope = ai.start_scope()
+    cfg = analyze.profile_from_words(str(prm.get("text") or ""))
+    row = _save_profile(job, prm.get("name") or "My style", "words", cfg)
+    log.done(result={"profile_id": row["id"]}, cost_php=ai.pesos(scope), **metrics(scope, {}))
+
+
+HANDLERS = {"render": handle_render, "reference_style": handle_reference, "brand_from_videos": handle_brand_videos,
+            "brand_from_words": handle_brand_words}
+
+
 def process(job: dict):
     log = store.JobLog(job["id"])
     work = Path(tempfile.mkdtemp(prefix="direk_"))
     try:
-        (handle_reference if job["kind"] == "reference_style" else handle_render)(job, log, work)
+        HANDLERS[job["kind"]](job, log, work)
     except Exception as exc:                       # noqa: BLE001 - every failure must reach the user
         traceback.print_exc()
         log.fail(friendly(exc))

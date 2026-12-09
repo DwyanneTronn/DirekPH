@@ -151,6 +151,46 @@ def main():
         check(len(api.get("training_pairs")) == 1, "AI-vs-final pair stored once consent is on")
         httpx.delete(f"{URL}/rest/v1/training_pairs", headers=api.h, params={"user_id": f"eq.{uid}"}, timeout=30)
         check(api.get("training_pairs") == [], "user can delete their training data")
+
+        print("[5] brand profile from 3 uploaded videos (limit: 2 minutes)")
+        STYLE = ROOT / "samples/style"
+        paths = []
+        for n in ("fast_caps", "soft_lower", "elegant_top"):
+            pth = f"{uid}/styles/{uuid.uuid4()}.mp4"
+            api.upload("references", pth, STYLE / f"{n}.mp4")
+            paths.append(pth)
+        t0 = time.time()
+        jb = api.post("jobs", {"kind": "brand_from_videos", "params": {"paths": paths, "name": "My golf look"}})
+        jv = wait_job(api, jb["id"], 240)
+        took = time.time() - t0
+        check(jv["status"] == "done", f"profile job finished ({jv.get('error') or 'ok'})")
+        check(took < 120, f"3 videos analysed in {took:.0f}s (< 120s)")
+        prof = api.get("brand_profiles", id=f"eq.{jv['result']['profile_id']}")[0]
+        check(prof["source"] == "videos" and prof["user_id"] == uid and prof["name"] == "My golf look", "profile saved to this user")
+        check(prof["config"]["confidence"] and prof["config"]["evidence"], "profile carries confidence + evidence")
+        check(prof["config"]["evidence"].get("pacing.avg_shot_sec", "").startswith("Measured"), "pacing is measured, not guessed")
+
+        print("[6] profile from words, default profile, using a profile")
+        jw = api.post("jobs", {"kind": "brand_from_words", "params": {"text": "lowercase captions, slow, warm, chill Taglish", "name": "Chill"}})
+        jwd = wait_job(api, jw["id"], 120)
+        check(jwd["status"] == "done", f"words job finished ({jwd.get('error') or 'ok'})")
+        wp = api.get("brand_profiles", id=f"eq.{jwd['result']['profile_id']}")[0]
+        check(wp["config"]["captions"]["casing"] == "lowercase", f"'lowercase' understood (casing={wp['config']['captions']['casing']})")
+        check(wp["config"]["confidence"]["captions.casing"] > wp["config"]["confidence"]["captions.font_family"], "stated fields more confident than unstated ones")
+        d = api.patch("brand_profiles", {"id": f"eq.{wp['id']}"}, {"is_default": True})
+        check(d.status_code == 200 and d.json()[0]["is_default"], "profile set as default")
+        two = api.patch("brand_profiles", {"id": f"eq.{prof['id']}"}, {"is_default": True})
+        check(two.status_code >= 400, "a second default is refused (one default per user)")
+        pre = api.patch("brand_profiles", {"user_id": "is.null"}, {"name": "Hacked"})
+        check(pre.json() == [], "presets cannot be edited by a user")
+        api.patch("projects", {"id": f"eq.{proj['id']}"}, {"brand_profile_id": wp["id"], "status": "queued"})
+        j4 = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "render"})["id"])
+        check(j4["status"] == "done", f"render with the new profile finished ({j4.get('error') or 'ok'})")
+
+        print("[7] the worker refuses files the user does not own")
+        other = f"{'00000000-0000-0000-0000-000000000000'}/styles/x.mp4"
+        jx = wait_job(api, api.post("jobs", {"kind": "brand_from_videos", "params": {"paths": [other]}})["id"], 60)
+        check(jx["status"] == "failed", "job for someone else's file fails safely")
         print(f"\nPASSED ({ok_count} checks)")
     finally:
         if worker:
