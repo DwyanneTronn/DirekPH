@@ -5,11 +5,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { LoopVideo, PhoneFrame } from '../components/PhoneFrame';
 import { Button, C, Card, Chip, Err, F, Field, FilmStrip, H, P, ProgressBar, RecDot, Row, Screen, Skeleton, tap } from '../components/ui';
+import { SampleFrame } from '../components/controls';
+import { BrandProfile, listProfiles } from '../lib/brand';
 import {
-  addClip, addReference, Clip, createJob, createProject, CustomStyle, friendlyError, getProject, getStyles, LIMITS, listClips, listRefs,
-  newPath, Project, RefVideo, removeClip, removeRef, saveClipOrder, signedUrl, Style, updateProject, uploadFile, watchJob,
+  addClip, Clip, createJob, createProject, friendlyError, getProject, LIMITS, listClips,
+  newPath, Project, removeClip, saveClipOrder, signedUrl, updateProject, uploadFile,
 } from '../lib/data';
-import { MOODS, PRESET_PREVIEW } from '../lib/presets';
+import { MOODS, PRESET_PREVIEW_BY_NAME } from '../lib/presets';
 import { HARD } from '../lib/theme';
 
 const SWATCHES = ['#FFFFFF', '#FFE14D', '#FFB703', '#FF5D5D', '#FF8FB1', '#6EE7A8', '#5CC8FF', '#111111'];
@@ -35,11 +37,11 @@ function Swatches({ value, onChange }: { value: string | null; onChange: (c: str
 }
 
 const STEPS = ['Clips', 'Style', 'Options', 'Edit'];
-const REFERENCE = 'reference';
+const NEW_STYLE = 'new-style';
 
 type Item = {
   key: string; uri?: string; thumb?: string | null; duration: number; progress: number;
-  state: 'uploading' | 'done' | 'error'; error?: string; clip?: Clip; ref?: RefVideo;
+  state: 'uploading' | 'done' | 'error'; error?: string; clip?: Clip;
 };
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -62,13 +64,9 @@ export default function NewEdit() {
   const { width } = useWindowDimensions();
   const [step, setStep] = useState(0);
   const [project, setProject] = useState<Project | null>(null);
-  const [styles, setStyles] = useState<Style[] | null>(null);
+  const [profiles, setProfiles] = useState<BrandProfile[] | null>(null);
   const [clips, setClips] = useState<Item[]>([]);
-  const [refs, setRefs] = useState<Item[]>([]);
   const [choice, setChoice] = useState<string | null>(null);        // preset id, or 'reference'
-  const [custom, setCustom] = useState<CustomStyle | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [studying, setStudying] = useState<{ progress: number; line: string } | null>(null);
   const [length, setLength] = useState<15 | 30 | 60>(30);
   const [captions, setCaptions] = useState(true);
   const [mood, setMood] = useState<Project['music_mood']>('chill');
@@ -83,7 +81,7 @@ export default function NewEdit() {
 
   // ---- load styles; if re-editing an existing project, load its clips and start at Style
   useEffect(() => {
-    getStyles().then(setStyles).catch(e => setErr(friendlyError(e)));
+    listProfiles().then(ps => { setProfiles(ps); setChoice(c => c ?? ps.find(p => p.is_default)?.id ?? ps.find(p => p.name === 'Clean Vlog')?.id ?? ps[0]?.id ?? null); }).catch(e => setErr(friendlyError(e)));
     if (!existingId) return;
     (async () => {
       try {
@@ -91,13 +89,12 @@ export default function NewEdit() {
         projectRef.current = p; setProject(p);
         setTitle(p.title === 'Untitled edit' ? '' : p.title); setLength(p.target_length_sec); setCaptions(p.captions); setMood(p.music_mood);
         setCapColor(p.caption_color); setHlColor(p.highlight_color); setEmoji(p.emoji_use);
-        setChoice(p.reference_mode ? REFERENCE : p.style_id); setCustom(p.custom_style); setConfirmed(!!p.custom_style && p.reference_mode);
+        if (p.brand_profile_id) setChoice(p.brand_profile_id);
         const cs = await listClips(p.id);
         setClips(await Promise.all(cs.map(async c => ({
           key: c.id, duration: Number(c.duration_sec), progress: 1, state: 'done' as const, clip: c,
           thumb: await signedUrl('raw-clips', c.storage_path).then(thumbOf).catch(() => null),
         }))));
-        setRefs((await listRefs(p.id)).map(r => ({ key: r.id, duration: 0, progress: 1, state: 'done' as const, ref: r })));
         setStep(1);
       } catch (e) { setErr(friendlyError(e)); }
     })();
@@ -146,7 +143,7 @@ export default function NewEdit() {
   async function dropItem(setList: typeof setClips, it: Item) {
     tap();
     setList(l => l.filter(x => x.key !== it.key));
-    try { if (it.clip) await removeClip(it.clip); if (it.ref) await removeRef(it.ref); } catch (e) { setErr(friendlyError(e)); }
+    try { if (it.clip) await removeClip(it.clip); } catch (e) { setErr(friendlyError(e)); }
   }
 
   const move = (i: number, d: -1 | 1) => setClips(l => {
@@ -154,52 +151,9 @@ export default function NewEdit() {
     const n = [...l]; [n[i], n[j]] = [n[j], n[i]]; return n;
   });
 
-  const uploading = clips.some(c => c.state === 'uploading') || refs.some(c => c.state === 'uploading');
+  const uploading = clips.some(c => c.state === 'uploading');
   const totalSec = clips.filter(c => c.state !== 'error').reduce((a, c) => a + c.duration, 0);
   const readyClips = clips.filter(c => c.state === 'done');
-
-  // ---- step 2: reference videos + "Your style"
-  async function addRefs() {
-    setErr(null);
-    const room = LIMITS.references - refs.length;
-    if (room <= 0) { setErr(`You can add up to ${LIMITS.references} reference videos.`); return; }
-    const res = await pickVideos(room);
-    if (res.canceled) return;
-    const assets = res.assets.slice(0, room);
-    const items: Item[] = assets.map((a, i) => ({ key: `r${Date.now()}-${i}`, uri: a.uri, duration: (a.duration ?? 0) / 1000, progress: 0, state: 'uploading' }));
-    setRefs(r => [...r, ...items]); setCustom(null); setConfirmed(false);
-    items.forEach(it => thumbOf(it.uri!).then(t => patchItem(setRefs, it.key, { thumb: t })));
-    try {
-      const p = await ensureProject();
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        try {
-          const path = await newPath(p.id, it.uri!);
-          await uploadFile('references', path, it.uri!, mimeOf(assets[i]), pr => patchItem(setRefs, it.key, { progress: pr }));
-          patchItem(setRefs, it.key, { state: 'done', progress: 1, ref: await addReference(p.id, path) });
-        } catch (e) { patchItem(setRefs, it.key, { state: 'error', error: friendlyError(e) }); }
-      }
-    } catch (e) { setErr(friendlyError(e)); setRefs(r => r.filter(x => !items.includes(x))); }
-  }
-
-  async function studyReferences() {
-    setErr(null); setConfirmed(false); setCustom(null);
-    setStudying({ progress: 2, line: 'Queued…' });
-    try {
-      const p = await ensureProject();
-      const job = await createJob(p.id, 'reference_style');
-      stopWatch.current?.();
-      stopWatch.current = watchJob(job.id, async j => {
-        setStudying({ progress: j.progress, line: j.log[j.log.length - 1]?.message ?? 'Working…' });
-        if (j.status === 'failed') { stopWatch.current?.(); setStudying(null); setErr(j.error || 'Could not study those videos. Try different ones.'); }
-        if (j.status === 'done') {
-          stopWatch.current?.(); setStudying(null);
-          const fresh = await getProject(p.id); setCustom(fresh.custom_style);
-        }
-      });
-    } catch (e) { setStudying(null); setErr(friendlyError(e)); }
-  }
-  useEffect(() => () => { stopWatch.current?.(); }, []);
 
   // ---- navigation between steps
   async function next() {
@@ -211,7 +165,6 @@ export default function NewEdit() {
     }
     if (step === 1) {
       if (!choice) { setErr('Pick a style to continue.'); return; }
-      if (choice === REFERENCE && !(custom && confirmed)) { setErr('Add 1 to 3 reference videos, then confirm "Your style".'); return; }
     }
     setStep(s => Math.min(3, s + 1));
   }
@@ -221,7 +174,7 @@ export default function NewEdit() {
     setBusy(true); setErr(null);
     try {
       await updateProject(project.id, {
-        title: title.trim() || 'Untitled edit', style_id: choice === REFERENCE ? null : choice, reference_mode: choice === REFERENCE,
+        title: title.trim() || 'Untitled edit', brand_profile_id: choice, style_id: null, reference_mode: false,
         target_length_sec: length, captions, music_mood: mood, status: 'queued',
         caption_color: capColor, highlight_color: hlColor, emoji_use: emoji,
       });
@@ -231,12 +184,12 @@ export default function NewEdit() {
   }
 
   function leave() {
-    if (!clips.length && !refs.length) { router.back(); return; }
+    if (!clips.length) { router.back(); return; }
     Alert.alert('Leave this edit?', 'Your uploaded clips are kept as a draft, but you will need to start again from the Clips step.',
       [{ text: 'Keep editing', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => router.back() }]);
   }
 
-  const styleName = choice === REFERENCE ? 'Your style' : styles?.find(s => s.id === choice)?.name ?? '—';
+  const styleName = profiles?.find(s => s.id === choice)?.name ?? '—';
   const cardW = Math.min(width * 0.62, 250);
 
   return (
@@ -275,75 +228,33 @@ export default function NewEdit() {
       {step === 1 && (
         <View>
           <Text style={{ fontFamily: F.display, fontSize: 24, color: C.ink }}>Pick a style</Text>
-          <P dim>Swipe to preview. Previews are real renders of each style.</P>
-          {styles === null ? <Skeleton style={{ height: 380, marginTop: 10 }} /> : (
-            <FlatList horizontal data={[{ id: REFERENCE } as Style, ...styles]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
+          <P dim>Your own styles come first, then the presets. Make one from your past videos for a result that looks like you.</P>
+          {profiles === null ? <Skeleton style={{ height: 380, marginTop: 10 }} /> : (
+            <FlatList horizontal data={[...profiles, { id: NEW_STYLE } as BrandProfile]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 12, paddingVertical: 14, paddingRight: 8 }} snapToInterval={cardW + 12} decelerationRate="fast"
               renderItem={({ item }) => {
                 const on = choice === item.id;
-                const isRef = item.id === REFERENCE;
+                const isNew = item.id === NEW_STYLE;
+                const preview = PRESET_PREVIEW_BY_NAME[item.name];
                 return (
-                  <Pressable onPress={() => { tap(); setChoice(item.id); setErr(null); }} accessibilityRole="button" accessibilityState={{ selected: on }}
-                    accessibilityLabel={isRef ? 'Match a reference' : item.name}
+                  <Pressable onPress={() => { tap(); if (isNew) router.push('/styles/new'); else { setChoice(item.id); setErr(null); } }} accessibilityRole="button" accessibilityState={{ selected: on }}
+                    accessibilityLabel={isNew ? 'Create a new style' : item.name}
                     style={{ width: cardW, backgroundColor: on ? C.amber : C.card, borderColor: C.ink, borderWidth: 1.5, borderRadius: 20, padding: 12, ...HARD }}>
                     <PhoneFrame width={cardW - 24} style={{ alignSelf: 'center' }}>
-                      {isRef ? (
+                      {isNew ? (
                         <View style={{ flex: 1, backgroundColor: C.sky, alignItems: 'center', justifyContent: 'center', padding: 14 }}>
-                          <RecDot size={16} /><Text style={{ fontFamily: F.display, fontSize: 20, color: C.ink, textAlign: 'center', marginTop: 10 }}>Copy a style you love</Text>
+                          <RecDot size={16} /><Text style={{ fontFamily: F.display, fontSize: 20, color: C.ink, textAlign: 'center', marginTop: 10 }}>Learn my style from my videos</Text>
                         </View>
-                      ) : <LoopVideo source={PRESET_PREVIEW[item.id]} />}
+                      ) : !item.user_id && preview ? <LoopVideo source={preview} /> : <SampleFrame cfg={item.config} width={cardW - 24} />}
                     </PhoneFrame>
-                    <Text style={{ fontFamily: F.displaySemi, fontSize: 18, color: C.ink, marginTop: 10 }}>{isRef ? 'Match a reference' : item.name}</Text>
+                    <Text style={{ fontFamily: F.displaySemi, fontSize: 18, color: C.ink, marginTop: 10 }}>{isNew ? 'Create a new style' : item.name}</Text>
                     <Text style={{ fontFamily: F.sans, fontSize: 13, color: C.ink, marginTop: 2, lineHeight: 18 }}>
-                      {isRef ? 'Upload 1 to 3 of your own videos and Direk copies their style.' : item.description}
+                      {isNew ? 'Upload 1 to 5 of your videos, or describe your style in words.'
+                        : `${item.config.captions.font_family}, ${item.config.pacing.avg_shot_sec.toFixed(1)}s shots, ${item.config.music.mood} music${item.is_default ? ' · your default' : ''}`}
                     </Text>
                   </Pressable>
                 );
               }} />
-          )}
-
-          {choice === REFERENCE && (
-            <Card>
-              <H>Reference videos</H>
-              <P dim>Add a video whose style you love, like a golf reel you want yours to feel like. Direk copies its pace, captions and opening, then edits YOUR clips that way. Use your own videos or ones you have the rights to.</P>
-              {refs.map((r, i) => (
-                <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-                  <View style={{ width: 40, aspectRatio: 9 / 16, borderRadius: 8, overflow: 'hidden', borderWidth: 1.5, borderColor: C.ink, backgroundColor: C.deep }}>
-                    {r.thumb ? <Image source={{ uri: r.thumb }} style={{ flex: 1 }} /> : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontFamily: F.sansMed, color: C.ink }}>Reference {i + 1}</Text>
-                    {r.state === 'uploading' ? <View style={{ marginTop: 4 }}><ProgressBar value={r.progress * 100} /></View>
-                      : r.state === 'error' ? <Text style={{ color: C.hot, fontSize: 12 }}>{r.error}</Text> : null}
-                  </View>
-                  <Pressable onPress={() => { setCustom(null); setConfirmed(false); dropItem(setRefs, r); }} hitSlop={8} accessibilityLabel="Remove reference"><Text style={{ fontSize: 20, color: C.hot }}>✕</Text></Pressable>
-                </View>
-              ))}
-              {refs.length < LIMITS.references ? <Button title={refs.length ? 'Add another reference' : 'Choose reference videos'} ghost onPress={addRefs} /> : null}
-              {refs.length > 0 && !custom ? (
-                <Button title="Study my style" onPress={studyReferences} busy={studying ? 'Studying…' : false} disabled={uploading || !refs.some(r => r.state === 'done')} />
-              ) : null}
-              {studying ? <View style={{ marginTop: 12 }}><ProgressBar value={studying.progress} /><P dim style={{ marginTop: 6 }}>{studying.line}</P></View> : null}
-            </Card>
-          )}
-
-          {choice === REFERENCE && custom && (
-            <Card style={{ backgroundColor: C.amber }}>
-              <Row style={{ marginBottom: 6 }}><RecDot /><Text style={{ fontFamily: F.sansBold, fontSize: 12, letterSpacing: 1, color: C.ink }}>YOUR STYLE</Text></Row>
-              <Text style={{ fontFamily: F.display, fontSize: 20, color: C.ink }}>{custom.summary || 'Your style'}</Text>
-              <Row style={{ marginTop: 10 }}>
-                <Chip>{custom.config.shot_seconds.toFixed(1)}s shots</Chip>
-                <Chip>{custom.config.caption.mode === 'word' ? 'Word-by-word captions' : 'Line captions'}</Chip>
-                <Chip>{custom.config.caption.font_feel} {custom.config.caption.size}</Chip>
-                <Chip>{custom.config.music_mood} music</Chip>
-                {custom.config.grade !== 'none' ? <Chip>{custom.config.grade} grade</Chip> : null}
-              </Row>
-              <P style={{ marginTop: 10 }}>Opening: {custom.config.hook_rule}</P>
-              {custom.demo ? <P dim>Demo mode: this is a sample style, not read from your videos.</P> : null}
-              {confirmed ? <Text style={{ fontFamily: F.sansBold, color: C.ok, marginTop: 8 }}>✓ Using this style</Text>
-                : <Button title="Use this style" onPress={() => setConfirmed(true)} />}
-              {!confirmed ? <Button title="Study again" ghost onPress={studyReferences} /> : null}
-            </Card>
           )}
         </View>
       )}

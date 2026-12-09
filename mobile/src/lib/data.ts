@@ -18,7 +18,7 @@ export type Project = {
   id: string; user_id: string; title: string; status: ProjectStatus; style_id: string | null; reference_mode: boolean;
   custom_style: CustomStyle | null; target_length_sec: 15 | 30 | 60; captions: boolean;
   music_mood: 'chill' | 'upbeat' | 'cinematic' | 'none'; created_at: string;
-  caption_color: string | null; highlight_color: string | null; emoji_use: 'none' | 'some' | 'lots' | null;
+  brand_profile_id: string | null; caption_color: string | null; highlight_color: string | null; emoji_use: 'none' | 'some' | 'lots' | null;
 };
 export type Clip = { id: string; project_id: string; storage_path: string; duration_sec: number; order: number };
 export type RefVideo = { id: string; project_id: string; storage_path: string };

@@ -74,6 +74,15 @@ export default function Home() {
         <Text style={{ fontFamily: F.sans, color: C.paper, fontSize: 14, marginTop: 2, opacity: 0.95 }}>Pick your clips, choose a style, get a reel.</Text>
       </Pressable>
 
+      <Pressable onPress={() => { tap(); router.push('/styles'); }} accessibilityRole="button" accessibilityLabel="Your style"
+        style={{ backgroundColor: C.card, borderColor: C.ink, borderWidth: 1.5, borderRadius: 18, padding: 14, marginTop: -8, marginBottom: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...HARD }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: F.displaySemi, fontSize: 18, color: C.ink }}>Your style</Text>
+          <Text style={{ fontFamily: F.sans, fontSize: 13, color: C.dim }}>Captions, pacing and colour, learned from your videos.</Text>
+        </View>
+        <Text style={{ fontFamily: F.sansBold, fontSize: 22, color: C.ink }}>→</Text>
+      </Pressable>
+
       <Text style={{ fontFamily: F.displaySemi, fontSize: 20, color: C.ink, marginBottom: 12 }}>Your edits</Text>
       {err ? <Card><P>{err}</P><Button title="Try again" ghost onPress={load} /></Card> : null}
     </View>

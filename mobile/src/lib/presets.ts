@@ -14,3 +14,9 @@ export const MOODS: { id: 'chill' | 'upbeat' | 'cinematic' | 'none'; label: stri
 export const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft', uploading: 'Uploading', queued: 'Queued', processing: 'Processing', done: 'Ready', failed: 'Failed',
 };
+
+/** Built-in brand profile name -> bundled preview render. */
+export const PRESET_PREVIEW_BY_NAME: Record<string, number> = {
+  'Clean Vlog': PRESET_PREVIEW['clean-vlog'], 'Food Close-up': PRESET_PREVIEW['food-closeup'], 'Fast Cuts': PRESET_PREVIEW['fast-cuts'],
+  Cinematic: PRESET_PREVIEW.cinematic, 'Taglish Talk': PRESET_PREVIEW['taglish-talk'],
+};
