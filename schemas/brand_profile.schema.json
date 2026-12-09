@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://direk.app/schemas/brand_profile.schema.json",
+  "title": "Direk brand profile (config)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["captions", "pacing", "hook", "music", "color", "voice", "brand"],
+  "definitions": {
+    "hex": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+  },
+  "properties": {
+    "captions": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "font_family": {"enum": ["Inter", "Poppins", "Montserrat", "Bebas Neue", "Anton", "Oswald", "Playfair Display", "Lora", "Caveat", "Pacifico", "Space Grotesk", "DM Sans"]},
+        "size": {"type": "integer", "minimum": 40, "maximum": 140},
+        "weight": {"type": "integer", "minimum": 300, "maximum": 900},
+        "casing": {"enum": ["normal", "lowercase", "UPPERCASE"]},
+        "position": {"enum": ["top", "middle", "lower-third"]},
+        "box": {"type": "boolean"},
+        "outline": {"type": "boolean"},
+        "shadow": {"type": "boolean"},
+        "color": {"$ref": "#/definitions/hex"},
+        "highlight_color": {"$ref": "#/definitions/hex"},
+        "animation": {"enum": ["none", "pop", "word-by-word", "typewriter"]},
+        "max_words_per_line": {"type": "integer", "minimum": 1, "maximum": 8},
+        "keep_taglish_spelling": {"type": "boolean"},
+        "emoji_use": {"enum": ["none", "some", "lots"]}
+      }
+    },
+    "pacing": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "avg_shot_sec": {"type": "number", "minimum": 0.5, "maximum": 8},
+        "hook_sec": {"type": "number", "minimum": 0.5, "maximum": 6},
+        "cut_on_beat": {"type": "boolean"},
+        "remove_pauses_over_sec": {"type": "number", "minimum": 0.2, "maximum": 5}
+      }
+    },
+    "hook": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "pattern": {"enum": ["question", "bold claim", "result first", "text-on-screen"]},
+        "examples": {"type": "array", "items": {"type": "string", "maxLength": 120}, "maxItems": 6}
+      }
+    },
+    "music": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mood": {"enum": ["chill", "upbeat", "cinematic", "none"]},
+        "energy": {"type": "integer", "minimum": 1, "maximum": 5},
+        "volume_db": {"type": "number", "minimum": -40, "maximum": 0}
+      }
+    },
+    "color": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "grade": {"type": "string", "pattern": "^(none|warm|punchy|film|lut:[A-Za-z0-9_-]+)$"},
+        "saturation": {"type": "number", "minimum": -0.5, "maximum": 0.5},
+        "contrast": {"type": "number", "minimum": -0.5, "maximum": 0.5}
+      }
+    },
+    "voice": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "tone_words": {"type": "array", "items": {"type": "string", "maxLength": 30}, "maxItems": 8},
+        "banned_words": {"type": "array", "items": {"type": "string", "maxLength": 30}, "maxItems": 30}
+      }
+    },
+    "brand": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "primary_color": {"$ref": "#/definitions/hex"},
+        "secondary_color": {"$ref": "#/definitions/hex"},
+        "logo_path": {"type": ["string", "null"]},
+        "end_card_text": {"type": "string", "maxLength": 80}
+      }
+    },
+    "confidence": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
+    "evidence": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 300}}
+  }
+}

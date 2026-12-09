@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from concurrent.futures import ThreadPoolExecutor
 import shutil
 import subprocess
@@ -380,8 +381,12 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     return lines + ([cur] if cur else [])
 
 
-def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: int = 0, stroke: int = 7):
-    """Full-frame transparent PNG with outlined, centred text. Emoji are drawn in full colour."""
+def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: int = 0, stroke: int = 7,
+             emph: set[str] | None = None, emph_color: str | None = None, box: bool = False, shadow: bool = True):
+    """Full-frame transparent PNG with centred text. Emoji are drawn in full colour.
+
+    emph: lower-cased words (no punctuation) to draw in emph_color. box: dark rounded plate behind the text.
+    """
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -389,22 +394,35 @@ def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: in
     lh = int(font.size * 1.18)
     block = lh * len(lines)
     y = {"top": 260, "bottom": H - 360 - block}.get(y_anchor, (H - block) // 2) + margin_v
+    if box and lines:
+        widest = max(_width(d, ln, font) for ln in lines)
+        pad = int(font.size * 0.3)
+        d.rounded_rectangle(((W - widest) / 2 - pad, y - pad // 2, (W + widest) / 2 + pad, y + block + pad // 2),
+                            radius=int(font.size * 0.3), fill=(0, 0, 0, 170))
+    emph = emph or set()
     for ln in lines:
         x = (W - _width(d, ln, font)) / 2
-        for is_emoji, run in _runs(ln):
-            if is_emoji:
-                em = _emoji_image(run, int(font.size * 1.05))
-                if em:
-                    shadow = Image.new("RGBA", em.size, (0, 0, 0, 0))
-                    shadow.putalpha(em.getchannel("A").point(lambda a: int(a * 0.45)))
-                    img.alpha_composite(shadow, (int(x) + 4, int(y + font.size * 0.05) + 6))
-                    img.alpha_composite(em, (int(x), int(y + font.size * 0.05)))
-                    x += font.size * 1.05
+        for token in re.split(r"(\s+)", ln):
+            if not token:
                 continue
-            f = _for_text(font, run)
-            d.text((x + 4, y + 6), run, font=f, fill=(0, 0, 0, 110), stroke_width=stroke, stroke_fill=(0, 0, 0, 110))
-            d.text((x, y), run, font=f, fill=color, stroke_width=stroke, stroke_fill="black")
-            x += d.textlength(run, font=f)
+            key = re.sub(r"[^\w'’-]", "", token).lower()
+            fill = emph_color if (emph_color and key and key in emph) else color
+            for is_emoji, run in _runs(token):
+                if is_emoji:
+                    em = _emoji_image(run, int(font.size * 1.05))
+                    if em:
+                        if shadow:
+                            sh = Image.new("RGBA", em.size, (0, 0, 0, 0))
+                            sh.putalpha(em.getchannel("A").point(lambda a: int(a * 0.45)))
+                            img.alpha_composite(sh, (int(x) + 4, int(y + font.size * 0.05) + 6))
+                        img.alpha_composite(em, (int(x), int(y + font.size * 0.05)))
+                        x += font.size * 1.05
+                    continue
+                f = _for_text(font, run)
+                if shadow:
+                    d.text((x + 4, y + 6), run, font=f, fill=(0, 0, 0, 110), stroke_width=stroke, stroke_fill=(0, 0, 0, 110))
+                d.text((x, y), run, font=f, fill=fill, stroke_width=stroke, stroke_fill="black")
+                x += d.textlength(run, font=f)
         y += lh
     img.save(out)
 
