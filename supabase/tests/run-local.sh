@@ -11,4 +11,7 @@ P="psql -h $D -p $PORT -U postgres -d postgres -v ON_ERROR_STOP=1 -q"
 $P -f supabase/tests/stub_supabase.sql
 $P -f supabase/migrations/0001_init.sql
 $P -f supabase/migrations/0001_init.sql   # running it twice must be harmless
+$P -f supabase/migrations/0002_v2.sql
+$P -f supabase/migrations/0002_v2.sql   # idempotent too
 $P -f supabase/tests/rls_test.sql
+$P -f supabase/tests/rls_test_v2.sql
