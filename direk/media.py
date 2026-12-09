@@ -135,6 +135,12 @@ GRADES = {   # per-shot colour grade, applied after the crop
     "warm": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.05:gs=0.01:bs=-0.05",
     "punchy": "eq=contrast=1.14:saturation=1.28:brightness=0.01",
     "film": "eq=contrast=1.06:saturation=0.88,colorbalance=rs=0.04:bs=-0.03",
+    "bw": "hue=s=0,eq=contrast=1.1",
+    "noir": "hue=s=0,eq=contrast=1.35:brightness=-0.04,vignette=PI/5",
+    "vivid": "eq=saturation=1.5:contrast=1.08",
+    "cool": "eq=saturation=1.05,colorbalance=rs=-0.05:bs=0.07",
+    "vintage": "eq=saturation=0.75:contrast=0.95:brightness=0.03,colorbalance=rs=0.08:gs=0.02:bs=-0.08,vignette=PI/6",
+    "fade": "eq=contrast=0.88:brightness=0.05:saturation=0.85",
 }
 
 
@@ -382,7 +388,8 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
 
 
 def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: int = 0, stroke: int = 7,
-             emph: set[str] | None = None, emph_color: str | None = None, box: bool = False, shadow: bool = True):
+             emph: set[str] | None = None, emph_color: str | None = None, box: bool = False, shadow: bool = True,
+             cx: float | None = None, cy: float | None = None):
     """Full-frame transparent PNG with centred text. Emoji are drawn in full colour.
 
     emph: lower-cased words (no punctuation) to draw in emph_color. box: dark rounded plate behind the text.
@@ -394,14 +401,17 @@ def text_png(text: str, out: Path, font, color: str, y_anchor: str, margin_v: in
     lh = int(font.size * 1.18)
     block = lh * len(lines)
     y = {"top": 260, "bottom": H - 360 - block}.get(y_anchor, (H - block) // 2) + margin_v
+    if cy is not None:                                  # free placement: (cx, cy) is the centre of the text block
+        y = int(cy * H - block / 2)
+    mid = (cx if cx is not None else 0.5) * W
     if box and lines:
         widest = max(_width(d, ln, font) for ln in lines)
         pad = int(font.size * 0.3)
-        d.rounded_rectangle(((W - widest) / 2 - pad, y - pad // 2, (W + widest) / 2 + pad, y + block + pad // 2),
+        d.rounded_rectangle((mid - widest / 2 - pad, y - pad // 2, mid + widest / 2 + pad, y + block + pad // 2),
                             radius=int(font.size * 0.3), fill=(0, 0, 0, 170))
     emph = emph or set()
     for ln in lines:
-        x = (W - _width(d, ln, font)) / 2
+        x = max(10, min(W - 10 - _width(d, ln, font), mid - _width(d, ln, font) / 2))
         for token in re.split(r"(\s+)", ln):
             if not token:
                 continue

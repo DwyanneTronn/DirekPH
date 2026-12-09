@@ -153,3 +153,69 @@ test('every edit keeps the EDL valid', () => {
   ];
   for (const f of steps) { e = f(e); assert.deepEqual(E.validate(e, DUR), [], JSON.stringify(e.segments.map(s => s.id))); }
 });
+
+// ---- CapCut-style tools --------------------------------------------------------------------------------------------
+
+test('per-shot volume, filter, transition, motion', () => {
+  let e = base();
+  e = E.setSegmentVolume(e, 'b', 0); assert.equal(e.segments[1].volume, 0);
+  e = E.setSegmentVolume(e, 'b', 9); assert.equal(e.segments[1].volume, 2);
+  e = E.setSegmentGrade(e, 'b', 'noir'); assert.equal(e.segments[1].grade, 'noir');
+  e = E.setSegmentGrade(e, 'b', 'bogus'); assert.equal(e.segments[1].grade, undefined);
+  e = E.setTransition(e, 'a', 'flash'); assert.equal(e.segments[0].transition_in, 'flash');
+  for (const m of E.MOTIONS) { const x = E.setMotion(e, 'c', m); assert.equal(E.motionOf(x.segments[2]), m, m); }
+  const z = E.setMotion(e, 'c', 'zoom in'); assert.ok(z.segments[2].crop_end!.scale! > z.segments[2].crop!.scale!);
+  assert.deepEqual(E.validate(E.setMotion(e, 'c', 'pan left'), DUR), []);
+});
+
+test('caption style overrides, clear, copy to all, bad colour ignored', () => {
+  let e = base();
+  e = E.setCaptionStyle(e, 'k1', { font_family: 'Bangers', color: '#ff0000', size_scale: 9, position: 'top' });
+  const k = e.captions[0]; assert.equal(k.font_family, 'Bangers'); assert.equal(k.color, '#FF0000'); assert.equal(k.size_scale, 3); assert.equal(k.position, 'top');
+  e = E.setCaptionStyle(e, 'k1', { color: 'red' }); assert.equal(e.captions[0].color, '#FF0000');
+  e = E.copyCaptionStyleToAll(e, 'k1'); assert.ok(e.captions.every(c => c.font_family === 'Bangers'));
+  e = E.setCaptionStyle(e, 'k2', { font_family: null, color: null }); assert.equal(e.captions[1].font_family, undefined);
+  assert.deepEqual(E.validate(e, DUR), []);
+});
+
+test('overlays: add, move (clamped), resize, retime, delete, ids for old data', () => {
+  let e = base();
+  e = E.addOverlay(e, 3, 'WOW'); const id = e.overlays![0].id!;
+  assert.equal(e.overlays![0].start_sec, 3);
+  e = E.updateOverlay(e, id, { x: 2, y: -1, size_scale: 99, color: 'nope' });
+  assert.equal(e.overlays![0].x, 1); assert.equal(e.overlays![0].y, 0); assert.equal(e.overlays![0].size_scale, 4); assert.equal(e.overlays![0].color, undefined);
+  e = E.retimeOverlay(e, id, 1, 1.05); assert.equal(e.overlays![0].start_sec, 3);       // too short: ignored
+  e = E.retimeOverlay(e, id, 1, 5); assert.equal(e.overlays![0].end_sec, 5);
+  e = E.addOverlay(e, 100, '⛳', 'sticker'); assert.ok(e.overlays![1].end_sec <= E.totalDur(e));
+  assert.deepEqual(E.validate(e, DUR), []);
+  e = E.deleteOverlay(e, id); assert.equal(e.overlays!.length, 1);
+  const old = { ...base(), overlays: [{ type: 'text' as const, start_sec: 0, end_sec: 1, content: 'x' }] };
+  assert.ok(E.withIds(old).overlays![0].id);
+});
+
+test('overlays follow their shot when shots are reordered or removed', () => {
+  let e = E.addOverlay(base(), 4.5, 'on b'); const id = e.overlays![0].id!;
+  const moved = E.moveSegment(e, 1, 0);
+  const o = moved.overlays!.find(x => x.id === id)!; eq(o.start_sec, 0.5);
+  assert.equal(E.deleteSegment(e, 'b').overlays!.length, 0);
+});
+
+test('voice-overs: add, nudge, volume clamp, delete, validation', () => {
+  let e = E.addVoiceover(base(), { path: 'u1/voiceovers/x.m4a', start_sec: 1.5, duration_sec: 3 });
+  const id = e.voiceovers![0].id;
+  e = E.updateVoiceover(e, id, { start_sec: -4, volume_db: 99 });
+  assert.equal(e.voiceovers![0].start_sec, 0); assert.equal(e.voiceovers![0].volume_db, 12);
+  assert.deepEqual(E.validate(e, DUR), []);
+  assert.ok(E.validate(E.addVoiceover(e, { path: '../evil', start_sec: 0, duration_sec: 1 }), DUR).some(x => x.includes('bad path')));
+  assert.equal(E.deleteVoiceover(e, id).voiceovers!.length, 0);
+});
+
+test('every new op is undoable', () => {
+  const h = new E.History(base());
+  h.push(E.setMotion(h.present, 'a', 'zoom in'), null);
+  h.push(E.addOverlay(h.present, 1, 'hi'), null);
+  h.push(E.addVoiceover(h.present, { path: 'u/voiceovers/a.m4a', start_sec: 0, duration_sec: 2 }), null);
+  h.undo(); assert.equal(h.present.voiceovers?.length ?? 0, 0);
+  h.undo(); assert.equal(h.present.overlays?.length ?? 0, 0);
+  h.undo(); assert.equal(E.motionOf(h.present.segments[0]), 'none');
+});

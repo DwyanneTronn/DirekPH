@@ -55,6 +55,14 @@ def validate(edl: dict, clip_durations: dict[str, float] | None = None) -> list[
     for o in edl.get("overlays", []):
         if o["end_sec"] <= o["start_sec"]:
             errs.append("overlay: ends before it starts")
+    vids = [v["id"] for v in edl.get("voiceovers", [])]
+    if len(vids) != len(set(vids)):
+        errs.append("voiceovers: duplicate ids")
+    for v in edl.get("voiceovers", []):
+        if v["start_sec"] > total + 0.01:
+            errs.append(f"voiceover {v['id']}: starts after the video ends")
+        if ".." in v["path"] or v["path"].startswith("/"):
+            errs.append(f"voiceover {v['id']}: bad path")
     return errs
 
 
@@ -64,7 +72,7 @@ def repair(edl: dict, clip_durations: dict[str, float] | None = None) -> dict:
     e.setdefault("edl_version", 1)
     e.setdefault("canvas", dict(CANVAS))
     e.setdefault("captions", [])
-    if not isinstance(e.get("grade"), str) or not re.fullmatch(r"none|warm|punchy|film|lut:[A-Za-z0-9_-]+", e["grade"]):
+    if not isinstance(e.get("grade"), str) or not re.fullmatch(r"none|warm|punchy|film|bw|vivid|cool|vintage|fade|noir|lut:[A-Za-z0-9_-]+", e["grade"]):
         e["grade"] = "none"
     keep = []
     for s in e.get("segments", []):

@@ -1,5 +1,6 @@
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { ReactNode } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { ReactNode, useCallback } from 'react';
 import { Image, View, ViewStyle } from 'react-native';
 import { C, HARD } from '../lib/theme';
 
@@ -15,8 +16,9 @@ export function PhoneFrame({ children, width = 220, style }: { children: ReactNo
 /** Silent looping clip (onboarding and style previews). `source` is a require() asset or a URL. */
 export function LoopVideo({ source, playing = true }: { source: number | string; playing?: boolean }) {
   const player = useVideoPlayer(typeof source === 'string' ? { uri: source } : source, p => {
-    p.loop = true; p.muted = true; if (playing) p.play();
+    p.loop = true; p.muted = true;
   });
+  useFocusEffect(useCallback(() => { if (playing) player.play(); return () => { player.pause(); }; }, [player, playing]));
   return <VideoView player={player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} />;
 }
 

@@ -3,15 +3,24 @@
 
 export type Crop = { x?: number; y?: number; scale?: number };
 export type Segment = {
-  id: string; clip_id: string; in_sec: number; out_sec: number; speed?: number; crop?: Crop;
-  transition_in?: 'none' | 'cut' | 'zoom' | 'fade'; role?: 'hook' | 'body' | 'outro';
+  id: string; clip_id: string; in_sec: number; out_sec: number; speed?: number; crop?: Crop; crop_end?: Crop;
+  volume?: number; grade?: string; transition_in?: Transition; role?: 'hook' | 'body' | 'outro';
 };
-export type Caption = { id: string; start_sec: number; end_sec: number; text: string; style_ref?: string; emphasis_words?: string[] };
+export type Transition = 'none' | 'cut' | 'zoom' | 'fade' | 'flash' | 'dip';
+export type Place = 'top' | 'middle' | 'lower-third';
+export type Caption = {
+  id: string; start_sec: number; end_sec: number; text: string; style_ref?: string; emphasis_words?: string[];
+  font_family?: string; color?: string; size_scale?: number; position?: Place;
+};
 export type Music = { track_id: string; start_sec?: number; volume_db?: number; duck_under_speech?: boolean } | null;
-export type Overlay = { type: 'text' | 'sticker'; start_sec: number; end_sec: number; content: string; position?: 'top' | 'middle' | 'lower-third' };
+export type Overlay = {
+  id?: string; type: 'text' | 'sticker'; start_sec: number; end_sec: number; content: string; position?: Place;
+  x?: number; y?: number; size_scale?: number; font_family?: string; color?: string; animation?: 'none' | 'pop';
+};
+export type Voiceover = { id: string; path: string; start_sec: number; duration_sec: number; volume_db?: number };
 export type Edl = {
   edl_version: 1; canvas: { width: 1080; height: 1920; fps: 30 }; segments: Segment[]; captions: Caption[];
-  music?: Music; overlays?: Overlay[]; grade: string; brand_profile_id?: string | null;
+  music?: Music; overlays?: Overlay[]; voiceovers?: Voiceover[]; grade: string; brand_profile_id?: string | null;
 };
 export type ClipDurations = Record<string, number>;
 
@@ -269,6 +278,119 @@ export class History<T> {
   get depth() { return this.past.length; }
 }
 
+// ---- CapCut-style tools: per-shot settings, motion keyframes, caption style, overlays, voice-overs --------------------------
+
+export const GRADES = ['none', 'warm', 'punchy', 'film', 'bw', 'noir', 'vivid', 'cool', 'vintage', 'fade'] as const;
+export const TRANSITIONS: Transition[] = ['cut', 'fade', 'zoom', 'flash', 'dip'];
+export const MOTIONS = ['none', 'zoom in', 'zoom out', 'pan left', 'pan right', 'drift up'] as const;
+export type Motion = (typeof MOTIONS)[number];
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+export const isHexColor = (v: string) => HEX.test(v);
+
+const mapSeg = (e: Edl, id: string, f: (s: Segment) => Segment): Edl => ({ ...e, segments: e.segments.map(s => (s.id === id ? f(s) : s)) });
+
+/** 0 = muted, 1 = as recorded, up to 2 = louder. */
+export const setSegmentVolume = (e: Edl, id: string, v: number): Edl => mapSeg(e, id, s => ({ ...s, volume: Math.round(clamp(v, 0, 2) * 100) / 100 }));
+export const setSegmentGrade = (e: Edl, id: string, g: string | null): Edl =>
+  mapSeg(e, id, s => { const { grade: _g, ...rest } = s; return g && g !== 'none' && (GRADES as readonly string[]).includes(g) ? { ...rest, grade: g } : rest; });
+export const setTransition = (e: Edl, id: string, t: Transition): Edl => mapSeg(e, id, s => ({ ...s, transition_in: t }));
+
+/** Two-keyframe motion: the picture eases from `crop` at the start of the shot to `crop_end` at the end. */
+export function setMotion(e: Edl, id: string, m: Motion): Edl {
+  return mapSeg(e, id, s => {
+    const { crop: _c, crop_end: _ce, ...rest } = s;
+    switch (m) {
+      case 'zoom in': return { ...rest, crop: { x: 0.5, y: 0.5, scale: 1 }, crop_end: { x: 0.5, y: 0.5, scale: 1.5 } };
+      case 'zoom out': return { ...rest, crop: { x: 0.5, y: 0.5, scale: 1.5 }, crop_end: { x: 0.5, y: 0.5, scale: 1 } };
+      case 'pan left': return { ...rest, crop: { x: 0.9, y: 0.5, scale: 1.3 }, crop_end: { x: 0.1, y: 0.5, scale: 1.3 } };
+      case 'pan right': return { ...rest, crop: { x: 0.1, y: 0.5, scale: 1.3 }, crop_end: { x: 0.9, y: 0.5, scale: 1.3 } };
+      case 'drift up': return { ...rest, crop: { x: 0.5, y: 0.9, scale: 1.3 }, crop_end: { x: 0.5, y: 0.1, scale: 1.3 } };
+      default: return rest;
+    }
+  });
+}
+export function motionOf(s: Segment): Motion {
+  const a = s.crop, b = s.crop_end;
+  if (!a || !b) return 'none';
+  const ds = (b.scale ?? 1) - (a.scale ?? 1), dx = (b.x ?? 0.5) - (a.x ?? 0.5), dy = (b.y ?? 0.5) - (a.y ?? 0.5);
+  if (ds > 0.2) return 'zoom in';
+  if (ds < -0.2) return 'zoom out';
+  if (dx < -0.3) return 'pan left';
+  if (dx > 0.3) return 'pan right';
+  if (dy < -0.3) return 'drift up';
+  return 'none';
+}
+
+export type CaptionStyle = { font_family?: string; color?: string; size_scale?: number; position?: Place };
+/** Override one caption's look. A null value clears that override (back to the brand style). */
+export function setCaptionStyle(e: Edl, id: string, patch: { [K in keyof CaptionStyle]: CaptionStyle[K] | null }): Edl {
+  return { ...e, captions: e.captions.map(c => {
+    if (c.id !== id) return c;
+    const n: Caption = { ...c };
+    for (const [k, v] of Object.entries(patch) as [keyof CaptionStyle, any][]) {
+      if (v === null || v === undefined) { delete n[k]; continue; }
+      if (k === 'color') { if (!HEX.test(v)) continue; n.color = v.toUpperCase(); }
+      else if (k === 'size_scale') n.size_scale = Math.round(clamp(v, 0.4, 3) * 100) / 100;
+      else (n as any)[k] = v;
+    }
+    return n;
+  }) };
+}
+/** Apply one caption's look to every caption ("apply to all"). */
+export function copyCaptionStyleToAll(e: Edl, id: string): Edl {
+  const src = e.captions.find(c => c.id === id);
+  if (!src) return e;
+  const { font_family, color, size_scale, position } = src;
+  return { ...e, captions: e.captions.map(c => {
+    const n: Caption = { ...c };
+    for (const [k, v] of Object.entries({ font_family, color, size_scale, position })) { if (v === undefined) delete (n as any)[k]; else (n as any)[k] = v; }
+    return n;
+  }) };
+}
+
+export function addOverlay(e: Edl, at: number, content: string, type: 'text' | 'sticker' = 'text'): Edl {
+  const total = totalDur(e);
+  const start = clamp(at, 0, Math.max(0, total - 0.5));
+  const o: Overlay = { id: newId('o'), type, start_sec: r3(start), end_sec: r3(Math.min(total, start + 2)), content: content.slice(0, 80), x: 0.5, y: type === 'sticker' ? 0.3 : 0.4, size_scale: 1, animation: 'pop' };
+  return { ...e, overlays: [...(e.overlays ?? []), o] };
+}
+export const updateOverlay = (e: Edl, id: string, patch: Partial<Overlay>): Edl => ({
+  ...e,
+  overlays: (e.overlays ?? []).map(o => {
+    if (o.id !== id) return o;
+    const n: Overlay = { ...o, ...patch };
+    if (patch.content !== undefined) n.content = patch.content.slice(0, 80);
+    if (patch.x !== undefined) n.x = r3(clamp(patch.x, 0, 1));
+    if (patch.y !== undefined) n.y = r3(clamp(patch.y, 0, 1));
+    if (patch.size_scale !== undefined) n.size_scale = Math.round(clamp(patch.size_scale, 0.3, 4) * 100) / 100;
+    if (patch.color !== undefined && !HEX.test(patch.color)) n.color = o.color;
+    return n;
+  }),
+});
+export const deleteOverlay = (e: Edl, id: string): Edl => ({ ...e, overlays: (e.overlays ?? []).filter(o => o.id !== id) });
+export function retimeOverlay(e: Edl, id: string, start: number, end: number): Edl {
+  const total = totalDur(e);
+  const a = clamp(start, 0, total), b = clamp(end, 0, total);
+  if (b - a < MIN_CAPTION) return e;
+  return { ...e, overlays: (e.overlays ?? []).map(o => (o.id === id ? { ...o, start_sec: r3(a), end_sec: r3(b) } : o)) };
+}
+/** Old edits may hold overlays without an id; give them one so they can be selected. */
+export const withIds = (e: Edl): Edl => (e.overlays ?? []).every(o => o.id) ? e : { ...e, overlays: (e.overlays ?? []).map(o => (o.id ? o : { ...o, id: newId('o') })) };
+
+export function addVoiceover(e: Edl, v: { path: string; start_sec: number; duration_sec: number }): Edl {
+  const vo: Voiceover = { id: newId('v'), path: v.path, start_sec: r3(Math.max(0, v.start_sec)), duration_sec: r3(clamp(v.duration_sec, 0.1, 300)), volume_db: 0 };
+  return { ...e, voiceovers: [...(e.voiceovers ?? []), vo] };
+}
+export const updateVoiceover = (e: Edl, id: string, patch: { start_sec?: number; volume_db?: number }): Edl => ({
+  ...e,
+  voiceovers: (e.voiceovers ?? []).map(v => v.id !== id ? v : {
+    ...v, ...(patch.start_sec !== undefined ? { start_sec: r3(Math.max(0, patch.start_sec)) } : {}),
+    ...(patch.volume_db !== undefined ? { volume_db: Math.round(clamp(patch.volume_db, -30, 12)) } : {}),
+  }),
+});
+export const deleteVoiceover = (e: Edl, id: string): Edl => ({ ...e, voiceovers: (e.voiceovers ?? []).filter(v => v.id !== id) });
+
 // ---- validation (same rules as direk/edl.py validate) --------------------------------------------------------------
 
 export function validate(e: Edl, clipDur?: ClipDurations): string[] {
@@ -287,6 +409,16 @@ export function validate(e: Edl, clipDur?: ClipDurations): string[] {
   for (const c of e.captions) {
     if (c.end_sec <= c.start_sec) errs.push(`caption ${c.id} ends before it starts`);
     if (c.start_sec > total + 0.01) errs.push(`caption ${c.id} starts after the end`);
+    if (c.color && !HEX.test(c.color)) errs.push(`caption ${c.id}: bad colour`);
   }
+  for (const o of e.overlays ?? []) if (o.end_sec <= o.start_sec) errs.push('overlay ends before it starts');
+  const vids = new Set<string>();
+  for (const v of e.voiceovers ?? []) {
+    if (vids.has(v.id)) errs.push('duplicate voiceover id');
+    vids.add(v.id);
+    if (v.start_sec > total + 0.01) errs.push(`voiceover ${v.id} starts after the end`);
+    if (v.path.includes('..') || v.path.startsWith('/')) errs.push(`voiceover ${v.id}: bad path`);
+  }
+  for (const s of e.segments) if (s.volume !== undefined && (s.volume < 0 || s.volume > 2)) errs.push(`segment ${s.id}: volume out of range`);
   return errs;
 }

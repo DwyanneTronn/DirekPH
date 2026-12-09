@@ -65,7 +65,7 @@ def plan_edl(analyses: list[dict], cfg: dict, *, title: str, length_sec: int, ca
 
 def make_reel(clip_paths: list[Path], cfg: dict, *, title: str, length_sec: int, captions: bool, mood: str, work: Path,
               out: Path, music_dir: Path | None, say, brand_profile_id: str | None = None, edl_in: dict | None = None,
-              clip_ids: dict[str, str] | None = None) -> dict:
+              clip_ids: dict[str, str] | None = None, voice_files: dict[str, Path] | None = None) -> dict:
     """cfg is a brand profile config. edl_in = render this exact EDL (a user edit) instead of asking the AI."""
     cfg = brandmod.normalise(cfg)
     work.mkdir(parents=True, exist_ok=True)
@@ -88,7 +88,7 @@ def make_reel(clip_paths: list[Path], cfg: dict, *, title: str, length_sec: int,
     if edl["captions"]:
         say(f"Adding captions ({cfg['captions']['font_family']}, {cfg['captions']['animation']})…", 70)
     t0 = time.time()
-    res = render_edl.render(edl, by_id, cfg, work / "render", out, music_dir=music_dir)
+    res = render_edl.render(edl, by_id, cfg, work / "render", out, music_dir=music_dir, voice_files=voice_files)
     render_s = time.time() - t0
     if edl["grade"] != "none" or cfg["color"]["grade"] != "none":
         say(f"Colour grade: {edl['grade'] if edl['grade'] != 'none' else cfg['color']['grade']}", 90)

@@ -1,6 +1,7 @@
 // Pure brand-profile logic (no React, no network). Mirrors schemas/brand_profile.schema.json and direk/brand.py.
 
-export const FONT_FAMILIES = ['Inter', 'Poppins', 'Montserrat', 'Bebas Neue', 'Anton', 'Oswald', 'Playfair Display', 'Lora', 'Caveat', 'Pacifico', 'Space Grotesk', 'DM Sans'] as const;
+export const FONT_FAMILIES = ['Inter', 'Poppins', 'Montserrat', 'Bebas Neue', 'Anton', 'Oswald', 'Playfair Display', 'Lora', 'Caveat', 'Pacifico', 'Space Grotesk', 'DM Sans',
+  'Bangers', 'Permanent Marker', 'Righteous', 'Archivo Black', 'Lobster', 'Dancing Script', 'Press Start 2P', 'Roboto Slab', 'Rubik', 'Fredoka', 'Satisfy', 'Baloo 2'] as const;
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 
 export type BrandCfg = {

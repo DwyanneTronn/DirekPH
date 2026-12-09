@@ -12,7 +12,7 @@
     "captions": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "font_family": {"enum": ["Inter", "Poppins", "Montserrat", "Bebas Neue", "Anton", "Oswald", "Playfair Display", "Lora", "Caveat", "Pacifico", "Space Grotesk", "DM Sans"]},
+        "font_family": {"enum": ["Inter", "Poppins", "Montserrat", "Bebas Neue", "Anton", "Oswald", "Playfair Display", "Lora", "Caveat", "Pacifico", "Space Grotesk", "DM Sans", "Bangers", "Permanent Marker", "Righteous", "Archivo Black", "Lobster", "Dancing Script", "Press Start 2P", "Roboto Slab", "Rubik", "Fredoka", "Satisfy", "Baloo 2"]},
         "size": {"type": "integer", "minimum": 40, "maximum": 140},
         "weight": {"type": "integer", "minimum": 300, "maximum": 900},
         "casing": {"enum": ["normal", "lowercase", "UPPERCASE"]},

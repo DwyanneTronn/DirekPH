@@ -53,6 +53,19 @@ def _download_all(bucket: str, rows: list[dict], work: Path, prefix: str = "") -
     return paths
 
 
+def voice_files(project: dict, edl: dict | None, work: Path) -> dict[str, Path]:
+    """Download the voice-over recordings an EDL uses. Each must live in the project owner's own folder."""
+    out: dict[str, Path] = {}
+    for v in (edl or {}).get("voiceovers", []) or []:
+        if not v["path"].startswith(f"{project['user_id']}/voiceovers/"):
+            raise RuntimeError("A voice-over is not yours to use.")
+        dest = work / "vo" / (v["id"] + (Path(v["path"]).suffix or ".m4a"))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        store.download("raw-clips", v["path"], dest)
+        out[v["id"]] = dest
+    return out
+
+
 def project_brand(project: dict) -> tuple[dict, str, str | None]:
     """(brand config, display name, brand profile id). Old projects fall back to their v1 style."""
     if project.get("brand_profile_id"):
@@ -110,7 +123,7 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     res = pipeline.make_reel(
         paths, cfg, title="" if project["title"] == "Untitled edit" else project["title"], length_sec=project["target_length_sec"],
         captions=project["captions"], mood=mood, work=work / "r", out=out, music_dir=MUSIC, say=log.say,
-        brand_profile_id=profile_id, edl_in=edl_in)
+        brand_profile_id=profile_id, edl_in=edl_in, voice_files=voice_files(project, edl_in, work))
 
     base = f"{project['user_id']}/{project['id']}/{job['id']}"
     log.say("Saving your reel…", 98)
@@ -246,7 +259,7 @@ def handle_preview(job: dict, log: store.JobLog, work: Path, project: dict, cfg:
         raise RuntimeError("That edit is not valid: " + errs[0])
     full = work / "full.mp4"
     log.say("Cutting…", 35)
-    render_edl.render(edl_now, by_id, cfg, work / "pv", full, music_dir=MUSIC, preset="ultrafast")
+    render_edl.render(edl_now, by_id, cfg, work / "pv", full, music_dir=MUSIC, preset="ultrafast", voice_files=voice_files(project, edl_now, work))
     small = work / "preview.mp4"
     media.run(["ffmpeg", "-y", "-v", "error", "-i", str(full), "-vf", "scale=360:640", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
                "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(small)])

@@ -1,16 +1,18 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { PhoneFrame } from '../../components/PhoneFrame';
 import { Button, C, Card, Err, F, Field, H, P, Row, Chip, Screen, Skeleton, success } from '../../components/ui';
 import { deleteProject, friendlyError, renameProject, Job, latestJob, Project, getProject, signedUrl } from '../../lib/data';
 
 function Player({ url }: { url: string }) {
-  const player = useVideoPlayer(url, p => { p.loop = true; p.play(); });
+  const player = useVideoPlayer(url, p => { p.loop = true; });
+  // Play only while this screen is in front: going to the timeline, or anywhere else, silences it.
+  useFocusEffect(useCallback(() => { player.play(); return () => { player.pause(); }; }, [player]));
   return <VideoView player={player} style={{ flex: 1 }} contentFit="cover" nativeControls />;
 }
 

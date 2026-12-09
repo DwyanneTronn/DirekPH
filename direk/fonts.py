@@ -1,4 +1,4 @@
-"""The 12 bundled open-licence (OFL) fonts a brand profile can pick from. Files live in assets/fonts/."""
+"""The 24 bundled open-licence (OFL) fonts a brand profile can pick from. Files live in assets/fonts/."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,6 +19,18 @@ FAMILIES: dict[str, tuple[str, bool, int]] = {
     "Pacifico": ("Pacifico-Regular.ttf", False, 400),
     "Space Grotesk": ("SpaceGrotesk.ttf", True, 700),
     "DM Sans": ("DMSans.ttf", True, 800),
+    "Bangers": ("Bangers_400Regular.ttf", False, 400),
+    "Permanent Marker": ("PermanentMarker_400Regular.ttf", False, 400),
+    "Righteous": ("Righteous_400Regular.ttf", False, 400),
+    "Archivo Black": ("ArchivoBlack_400Regular.ttf", False, 400),
+    "Lobster": ("Lobster_400Regular.ttf", False, 400),
+    "Dancing Script": ("DancingScript_700Bold.ttf", False, 400),
+    "Press Start 2P": ("PressStart2P_400Regular.ttf", False, 400),
+    "Roboto Slab": ("RobotoSlab_800ExtraBold.ttf", False, 400),
+    "Rubik": ("Rubik_800ExtraBold.ttf", False, 400),
+    "Fredoka": ("Fredoka_700Bold.ttf", False, 400),
+    "Satisfy": ("Satisfy_400Regular.ttf", False, 400),
+    "Baloo 2": ("Baloo2_800ExtraBold.ttf", False, 400),
 }
 DEFAULT_FAMILY = "Inter"
 FAMILY_NAMES = list(FAMILIES)
