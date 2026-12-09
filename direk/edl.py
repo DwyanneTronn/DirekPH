@@ -136,7 +136,8 @@ def from_legacy(legacy: list[dict], clip_ids: dict[str, str], *, grade: str = "n
         dur = b - a
         for j, c in enumerate(chunk_caption(s.get("caption", ""), t, t + dur, words_per or (3 if hook else 4))):
             caps.append({"id": f"c{len(caps) + 1}", "start_sec": round(c["start"], 3), "end_sec": round(c["end"], 3),
-                         "text": c["text"], "style_ref": "hook" if hook else "default", "emphasis_words": []})
+                         "text": c["text"], "style_ref": "hook" if hook else "default",
+                         "emphasis_words": [w for w in (s.get("emphasis") or []) if isinstance(w, str) and w][:6]})
         t += dur
     return build(segs, caps, grade=grade, music=music, brand_profile_id=brand_profile_id)
 
@@ -180,7 +181,7 @@ def rule_based_cut(clips: list[dict], target_sec: float, shot_sec: float, *, tit
 # ------------------------------------------------------------------ versions (append-only history)
 
 def label_for(version: int, author: str) -> str:
-    return "ai_v1" if author == "ai" and version == 1 else f"user_v{version}"
+    return f"ai_v{version}" if author == "ai" else f"user_v{version}"
 
 
 def next_version(existing: list[int]) -> int:

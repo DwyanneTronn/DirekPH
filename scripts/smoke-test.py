@@ -23,7 +23,7 @@ from worker import env  # noqa: E402
 
 env.load()
 
-from direk import ai, media  # noqa: E402
+from direk import ai, brand, media  # noqa: E402
 from worker import pipeline, styles  # noqa: E402
 
 OUT = ROOT / "data" / "smoke"
@@ -59,7 +59,7 @@ def main():
         print(f"[{pid}]")
         t0 = time.time()
         try:
-            res = pipeline.make_reel(CLIPS, presets[pid], title="Sunday brunch at the new café", length_sec=15,
+            res = pipeline.make_reel(CLIPS, brand.from_legacy_style(presets[pid]), title="Sunday brunch at the new café", length_sec=15,
                                      captions=True, mood="chill", work=OUT / f"work_{pid}", out=OUT / f"{pid}.mp4",
                                      music_dir=ROOT / "music", say=say)
             dur, size = check(OUT / f"{pid}.mp4", 5, 22)
@@ -76,7 +76,7 @@ def main():
             cfg = card["config"]
             assert {"shot_seconds", "caption", "transition", "music_mood", "hook_rule", "grade"} <= set(cfg)
             print(f"  OK  card: {card['summary'][:60]!r}, shot {cfg['shot_seconds']}s, grade {cfg['grade']}\n")
-            res = pipeline.make_reel(CLIPS, cfg, title="Reference test", length_sec=15, captions=True, mood="chill",
+            res = pipeline.make_reel(CLIPS, brand.from_legacy_style(cfg), title="Reference test", length_sec=15, captions=True, mood="chill",
                                      work=OUT / "work_refrender", out=OUT / "reference.mp4",
                                      music_dir=ROOT / "music", say=lambda *_: None)
             dur, size = check(OUT / "reference.mp4", 5, 22)

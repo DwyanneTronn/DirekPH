@@ -178,7 +178,10 @@ def edit_list(plan: dict, profile: dict, clips: list[dict], avoid_hooks: list[di
         "visual or surprising moment. Cut dead air. " + _emoji_rule(profile) + " Captions short (max ~8 words), in the creator's "
         "language mix and casing. Return JSON: "
         '{"segments": [{"clip": "<file name>", "start": 0.0, "end": 2.0, "purpose": "hook|story|payoff|sponsor|outro", '
-        '"caption": "..."}]}\nClips follow (keyframe filenames include the timestamp in seconds):')}]
+        '"caption": "...", "emphasis": ["one or two key words from the caption"]}]}\n'
+        f"The hook segment should be about {profile.get('hook_seconds', 2)}s. Follow the hook pattern and tone in the style profile; "
+        f"never use these words: {profile.get('banned_words') or 'none'}.\n"
+        "Clips follow (keyframe filenames include the timestamp in seconds):")}]
     if avoid_hooks:
         content[0]["text"] += ("\nThe creator wants a DIFFERENT hook. Do not open with any of these moments: "
                                + json.dumps(avoid_hooks, ensure_ascii=False))
@@ -467,3 +470,17 @@ def demo_account() -> dict:
         ],
         "red_flags": s["red_flags"], "questions": s["questions_to_ask_brand"], "_demo": True,
     }
+
+
+def fix_edl(bad: dict, errors: list[str], clip_info: list[dict]) -> dict | None:
+    """One chance for the model to repair an EDL that failed validation. Returns None if it cannot."""
+    if ai.MOCK:
+        return None
+    try:
+        data = ai.chat_json(VOICE, [{"type": "text", "text": (
+            "This edit decision list failed validation. Fix ONLY what the errors say and return the full corrected JSON, "
+            "same structure, no commentary.\nErrors:\n" + "\n".join(errors[:12]) +
+            "\nClips (id, duration seconds):\n" + json.dumps(clip_info) + "\nEDL:\n" + json.dumps(bad))}])
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None

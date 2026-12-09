@@ -17,6 +17,8 @@ from pathlib import Path  # noqa: E402
 
 from direk import ai  # noqa: E402
 
+from direk import brand, edl as edl_lib  # noqa: E402
+
 from . import pipeline, store, styles  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
@@ -34,14 +36,47 @@ def friendly(exc: Exception) -> str:
     return "Something went wrong while editing. Try again, or use fewer or shorter clips."
 
 
-def _download_all(bucket: str, rows: list[dict], work: Path, prefix: str) -> list[Path]:
+def _download_all(bucket: str, rows: list[dict], work: Path, prefix: str = "") -> list[Path]:
+    """Files are saved as <row id>.<ext>, so a clip's file stem is its clip id (what the EDL refers to)."""
     paths = []
-    for i, row in enumerate(rows):
+    for row in rows:
         ext = Path(row["storage_path"]).suffix.lower() or ".mp4"
-        dest = work / "in" / f"{prefix}{i + 1}{ext}"
+        dest = work / "in" / f"{prefix}{row['id']}{ext}"
         store.download(bucket, row["storage_path"], dest)
         paths.append(dest)
     return paths
+
+
+def project_brand(project: dict) -> tuple[dict, str, str | None]:
+    """(brand config, display name, brand profile id). Old projects fall back to their v1 style."""
+    if project.get("brand_profile_id"):
+        rows = store.select("brand_profiles", id=f"eq.{project['brand_profile_id']}")
+        if rows:
+            return brand.normalise(rows[0]["config"]), rows[0]["name"], rows[0]["id"]
+    if project["reference_mode"] and project.get("custom_style"):
+        return brand.from_legacy_style(project["custom_style"]["config"]), "Your style", None
+    rows = store.select("styles", id=f"eq.{project['style_id'] or 'clean-vlog'}")
+    legacy = rows[0]["config"] if rows else styles.DEFAULT
+    return brand.from_legacy_style(legacy), (rows[0]["name"] if rows else "Clean Vlog"), None
+
+
+def apply_overrides(cfg: dict, project: dict) -> dict:
+    """The creator's own colour / emoji picks on the project beat the profile."""
+    cap = cfg["captions"]
+    for key, col in (("color", "caption_color"), ("highlight_color", "highlight_color"), ("emoji_use", "emoji_use")):
+        if project.get(col):
+            cap[key] = project[col]
+    return cfg
+
+
+def next_edl_version(project_id: str) -> int:
+    rows = store.select("edl_versions", project_id=f"eq.{project_id}", select="version")
+    return edl_lib.next_version([r["version"] for r in rows])
+
+
+def save_edl(project_id: str, version: int, author: str, edl: dict):
+    store.insert("edl_versions", {"project_id": project_id, "version": version, "label": edl_lib.label_for(version, author),
+                                  "author": author, "edl": edl})
 
 
 def handle_render(job: dict, log: store.JobLog, work: Path):
@@ -50,28 +85,26 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     clips = store.select("clips", project_id=f"eq.{project['id']}", order="order.asc")
     if not clips:
         raise RuntimeError("Nothing to render: this project has no clips.")
+    cfg, style_name, profile_id = project_brand(project)
+    cfg = apply_overrides(cfg, project)
 
-    if project["reference_mode"] and project.get("custom_style"):
-        config = project["custom_style"]["config"]
-        style_name = "Your style"
-    else:
-        rows = store.select("styles", id=f"eq.{project['style_id'] or 'clean-vlog'}")
-        config = rows[0]["config"] if rows else styles.DEFAULT
-        style_name = rows[0]["name"] if rows else "Clean Vlog"
-    config = styles.normalise(config)
-    cap = config["caption"]                        # the creator's own colour / emoji picks beat the style's
-    for key, col in (("color", "caption_color"), ("highlight_color", "highlight_color"), ("emoji_use", "emoji_use")):
-        if project.get(col):
-            cap[key] = project[col]
+    edl_in = None
+    want = (job.get("params") or {}).get("edl_version")
+    if want:                                           # the timeline's Export: render exactly that saved version
+        rows = store.select("edl_versions", project_id=f"eq.{project['id']}", version=f"eq.{want}")
+        if not rows:
+            raise RuntimeError("That edit version was not found.")
+        edl_in = rows[0]["edl"]
 
     log.say(f"Downloading {len(clips)} clip{'s' if len(clips) != 1 else ''}…", 4)
-    paths = _download_all("raw-clips", clips, work, "clip")
+    paths = _download_all("raw-clips", clips, work)
     scope = ai.start_scope()
     out = work / "reel.mp4"
+    mood = styles.music_mood(project["music_mood"], {"music_mood": cfg["music"]["mood"]}) or "none"
     res = pipeline.make_reel(
-        paths, config, title="" if project["title"] == "Untitled edit" else project["title"], length_sec=project["target_length_sec"],
-        captions=project["captions"], mood=styles.music_mood(project["music_mood"], config) or "",
-        work=work / "r", out=out, music_dir=MUSIC, say=log.say)
+        paths, cfg, title="" if project["title"] == "Untitled edit" else project["title"], length_sec=project["target_length_sec"],
+        captions=project["captions"], mood=mood, work=work / "r", out=out, music_dir=MUSIC, say=log.say,
+        brand_profile_id=profile_id, edl_in=edl_in)
 
     base = f"{project['user_id']}/{project['id']}/{job['id']}"
     log.say("Saving your reel…", 98)
@@ -80,9 +113,38 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     if res["thumb"]:
         store.upload("renders", f"{base}.jpg", res["thumb"], "image/jpeg")
         thumb_path = f"{base}.jpg"
-    result = {k: v for k, v in res.items() if k != "thumb"} | {"style_name": style_name, "thumb_path": thumb_path}
+    ai_version = None
+    if res["ai_edl"]:                                  # history is append-only: the AI cut is saved as ai_v<n>
+        ai_version = next_edl_version(project["id"])
+        save_edl(project["id"], ai_version, "ai", res["ai_edl"])
+    elif want:
+        ai_version = None
+    maybe_save_training_pair(project, res)
+    result = {k: v for k, v in res.items() if k not in ("thumb", "ai_edl", "final_edl")} | {
+        "style_name": style_name, "thumb_path": thumb_path, "edl_version": want or ai_version, "ai_edl_version": ai_version}
     store.patch("projects", {"id": project["id"]}, {"status": "done"})
-    log.done(output_path=f"{base}.mp4", result=result, cost_php=ai.pesos(scope))
+    log.done(output_path=f"{base}.mp4", result=result, cost_php=ai.pesos(scope), **metrics(scope, res))
+
+
+def metrics(scope: dict, res: dict) -> dict:
+    """Per-job: model used, tokens, render time (cost_php is set separately)."""
+    return {"model": "demo" if ai.MOCK else ai.MODEL, "tokens_in": int(scope.get("prompt_tokens", 0)),
+            "tokens_out": int(scope.get("completion_tokens", 0)), "render_seconds": res.get("render_seconds")}
+
+
+def maybe_save_training_pair(project: dict, res: dict):
+    """AI-vs-final pair for a future Direk model. Only for users who switched 'Help improve Direk' on."""
+    rows = store.select("user_settings", user_id=f"eq.{project['user_id']}")
+    if not (rows and rows[0].get("improve_direk")):
+        return
+    if res.get("ai_edl") is None and res.get("final_edl"):
+        ai_rows = store.select("edl_versions", project_id=f"eq.{project['id']}", author="eq.ai", order="version.desc", limit="1")
+        if not ai_rows:
+            return
+        pair = {"ai_edl": ai_rows[0]["edl"], "final_edl": res["final_edl"]}
+    else:
+        pair = {"ai_edl": res["ai_edl"], "final_edl": res["final_edl"]}
+    store.insert("training_pairs", {"user_id": project["user_id"], "project_id": project["id"], **pair})
 
 
 def handle_reference(job: dict, log: store.JobLog, work: Path):
@@ -91,7 +153,7 @@ def handle_reference(job: dict, log: store.JobLog, work: Path):
     if not refs:
         raise RuntimeError("Nothing to render: no reference videos.")
     log.say(f"Downloading {len(refs)} reference video{'s' if len(refs) != 1 else ''}…", 5)
-    paths = _download_all("references", refs, work, "ref")
+    paths = _download_all("references", refs, work, "ref_")
     scope = ai.start_scope()
     card = pipeline.match_reference(paths, work / "r", log.say)
     store.patch("projects", {"id": project["id"]}, {"custom_style": card, "reference_mode": True})

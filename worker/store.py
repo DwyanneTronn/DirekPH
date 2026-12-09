@@ -42,6 +42,11 @@ def patch(table: str, match: dict, values: dict, only_if: dict | None = None) ->
     return r.json()
 
 
+def insert(table: str, values: dict) -> dict:
+    r = _check(httpx.post(f"{URL}/rest/v1/{table}", headers=_h({"Prefer": "return=representation"}), json=values, timeout=30))
+    return r.json()[0]
+
+
 def claim_next_job() -> dict | None:
     """Oldest queued job -> processing. The status filter makes the claim atomic across workers."""
     rows = select("jobs", status="eq.queued", order="created_at.asc", limit="1")
