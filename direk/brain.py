@@ -484,3 +484,89 @@ def fix_edl(bad: dict, errors: list[str], clip_info: list[dict]) -> dict | None:
         return data if isinstance(data, dict) else None
     except Exception:
         return None
+
+
+def hook_options(clips: list[dict], current_hook: dict | None, profile: dict, n: int = 3) -> list[dict]:
+    """Three alternative openings: [{clip_id, in_sec, out_sec, caption}]. clips: [{id, name, duration, transcript_segments, frames}].
+    Falls back to rule-based picks (different strong-looking moments, caption from speech) if the model is unavailable."""
+    def rule_based() -> list[dict]:
+        picks = []
+        spots = [(c, f) for c in clips for f in (0.25, 0.5, 0.75)]
+        for c, f in spots:
+            if len(picks) >= n:
+                break
+            at = round(c["duration"] * f, 2)
+            if current_hook and current_hook["clip_id"] == c["id"] and abs(current_hook["in_sec"] - at) < 1.0:
+                continue
+            seg = next((t for t in c.get("transcript_segments", []) if t["start"] <= at <= t["end"] + 0.5), None)
+            picks.append({"clip_id": c["id"], "in_sec": at, "out_sec": round(min(c["duration"], at + float(profile.get("hook_seconds", 2))), 2),
+                          "caption": (seg["text"].strip() if seg else "wait for it")[:60]})
+        return picks
+    if ai.MOCK:
+        return rule_based()
+    content = [{"type": "text", "text": (
+        f"Pick {n} DIFFERENT opening moments for a vertical reel (hook about {profile.get('hook_seconds', 2)}s) and write a hook caption for each. "
+        f"Hook pattern: {profile.get('hook_pattern')}. Tone: {profile.get('tone_words')}. Never use: {profile.get('banned_words') or 'none'}. "
+        f"Avoid the current hook: {json.dumps(current_hook)}. Return JSON "
+        '{"options": [{"clip_id": "<id>", "in_sec": 0.0, "out_sec": 2.0, "caption": "..."}]}. Clips follow (frame names carry timestamps):')}]
+    for c in clips:
+        content.append({"type": "text", "text": f"\n--- clip_id {c['id']} ({c['duration']:.1f}s). Speech: {json.dumps(c.get('transcript_segments', [])[:30], ensure_ascii=False)}"})
+        for f in c["frames"][:5]:
+            content.append({"type": "text", "text": f"frame {f.stem}"})
+            content.append(ai.image_part(f))
+    try:
+        data = ai.chat_json(VOICE, content)
+        out = []
+        by_id = {c["id"]: c for c in clips}
+        for o in (data.get("options") if isinstance(data, dict) else data) or []:
+            c = by_id.get(o.get("clip_id"))
+            if not c:
+                continue
+            a = max(0.0, float(o.get("in_sec", 0)))
+            b = min(c["duration"], float(o.get("out_sec", a + 2)))
+            if b - a >= 0.5:
+                out.append({"clip_id": c["id"], "in_sec": round(a, 2), "out_sec": round(b, 2), "caption": str(o.get("caption", ""))[:80]})
+        return out[:n] or rule_based()
+    except Exception:
+        return rule_based()
+
+
+def regen_captions(edl: dict, transcripts: dict[str, list[dict]], profile: dict) -> list[dict]:
+    """New captions for the CURRENT cut, timed on the final timeline. Falls back to speech-based captions."""
+    from . import edl as edlmod
+    from .media import chunk_caption
+    starts = edlmod.segment_starts(edl)
+
+    def from_speech() -> list[dict]:
+        caps: list[dict] = []
+        for i, s in enumerate(edl["segments"]):
+            speed = float(s.get("speed", 1) or 1)
+            for t in transcripts.get(s["clip_id"], []):
+                a, b = max(t["start"], s["in_sec"]), min(t["end"], s["out_sec"])
+                if b - a < 0.3:
+                    continue
+                t0 = starts[i] + (a - s["in_sec"]) / speed
+                for c in chunk_caption(t["text"].strip(), t0, starts[i] + (b - s["in_sec"]) / speed, 4):
+                    caps.append({"id": f"c{len(caps) + 1}", "start_sec": round(c["start"], 3), "end_sec": round(c["end"], 3), "text": c["text"],
+                                 "style_ref": "hook" if i == 0 and not caps else "default", "emphasis_words": []})
+        return caps
+    if ai.MOCK:
+        return from_speech()
+    segs = [{"index": i, "clip_id": s["clip_id"], "timeline_start": round(starts[i], 2), "timeline_end": round(starts[i] + edlmod.seg_duration(s), 2),
+             "speech": [t for t in transcripts.get(s["clip_id"], []) if t["end"] > s["in_sec"] and t["start"] < s["out_sec"]][:12]} for i, s in enumerate(edl["segments"])]
+    try:
+        data = ai.chat_json(VOICE, [{"type": "text", "text": (
+            "Write fresh on-screen captions for this cut. Timeline seconds are final video time. Match the creator's voice. Short (max ~8 words), "
+            f"first caption is the hook. {'Never use emoji.' if (profile.get('caption_style') or {}).get('emoji_use') == 'none' else 'Emoji are OK sparingly.'} "
+            f"Tone: {profile.get('tone_words')}. Never use: {profile.get('banned_words') or 'none'}. Return JSON "
+            '{"captions": [{"start_sec": 0.0, "end_sec": 2.0, "text": "...", "emphasis": ["key word"]}]}. Shots:\n' + json.dumps(segs, ensure_ascii=False))}])
+        caps = []
+        for c in (data.get("captions") if isinstance(data, dict) else data) or []:
+            a, b = float(c.get("start_sec", 0)), float(c.get("end_sec", 0))
+            if b - a >= 0.2 and str(c.get("text", "")).strip():
+                caps.append({"id": f"c{len(caps) + 1}", "start_sec": round(a, 3), "end_sec": round(b, 3), "text": str(c["text"]).strip()[:200],
+                             "style_ref": "hook" if not caps else "default",
+                             "emphasis_words": [w for w in (c.get("emphasis") or []) if isinstance(w, str)][:6]})
+        return caps or from_speech()
+    except Exception:
+        return from_speech()

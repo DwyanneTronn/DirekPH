@@ -191,6 +191,27 @@ def main():
         other = f"{'00000000-0000-0000-0000-000000000000'}/styles/x.mp4"
         jx = wait_job(api, api.post("jobs", {"kind": "brand_from_videos", "params": {"paths": [other]}})["id"], 60)
         check(jx["status"] == "failed", "job for someone else's file fails safely")
+
+        print("[8] timeline support: draft autosave, transcripts, hook options, regenerate captions")
+        check(len(api.get("clips", project_id=f"eq.{proj['id']}", select="id,transcript")) == 3, "clips readable with transcript column")
+        up = httpx.post(f"{URL}/rest/v1/edl_drafts", headers={**api.h, "Prefer": "resolution=merge-duplicates,return=representation"}, params={"on_conflict": "project_id"},
+                        json={"project_id": proj["id"], "edl": edit, "base_version": 2}, timeout=30)
+        check(up.status_code in (200, 201), "autosave draft written")
+        up2 = httpx.post(f"{URL}/rest/v1/edl_drafts", headers={**api.h, "Prefer": "resolution=merge-duplicates,return=representation"}, params={"on_conflict": "project_id"},
+                         json={"project_id": proj["id"], "edl": {**edit, "grade": "warm"}, "base_version": 2}, timeout=30)
+        check(up2.status_code in (200, 201) and api.get("edl_drafts")[0]["edl"]["grade"] == "warm" and len(api.get("edl_drafts")) == 1, "draft overwritten in place (one row)")
+        jh = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "hook_options", "params": {"edl": edit}})["id"], 180)
+        check(jh["status"] == "done" and len(jh["result"]["options"]) >= 1, f"hook options returned: {len(jh['result']['options'])} ({jh['result']['options'][0]['caption']!r})")
+        clip_ids = {c["id"] for c in api.get("clips", project_id=f"eq.{proj['id']}")}
+        check(all(o["clip_id"] in clip_ids and o["out_sec"] > o["in_sec"] for o in jh["result"]["options"]), "every hook option points at a real clip with a valid range")
+        jc = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"edl": edit}})["id"], 180)
+        check(jc["status"] == "done", f"captions regenerated ({jc.get('error') or 'ok'}): {len(jc['result']['captions'])} captions")
+        sys.path.insert(0, str(ROOT))
+        from direk import edl as edlmod
+        merged = {**edit, "captions": jc["result"]["captions"]}
+        check(edlmod.validate(edlmod.repair(merged)) == [], "regenerated captions give a valid EDL")
+        bad = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"edl": {"nonsense": 1}}})["id"], 60)
+        check(bad["status"] == "failed", "an invalid EDL is rejected, not rendered")
         print(f"\nPASSED ({ok_count} checks)")
     finally:
         if worker:

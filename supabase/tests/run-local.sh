@@ -15,3 +15,6 @@ $P -f supabase/migrations/0002_v2.sql
 $P -f supabase/migrations/0002_v2.sql   # idempotent too
 $P -f supabase/tests/rls_test.sql
 $P -f supabase/tests/rls_test_v2.sql
+$P -f supabase/migrations/0003_timeline.sql
+$P -f supabase/migrations/0003_timeline.sql
+$P -f supabase/tests/rls_test_v3.sql

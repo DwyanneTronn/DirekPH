@@ -104,7 +104,7 @@ def make_reel(clip_paths: list[Path], cfg: dict, *, title: str, length_sec: int,
     return {"duration": res["duration"], "hook": {"clip": name_of.get(first["clip_id"], first["clip_id"]), "start": first["in_sec"], "caption": first_cap},
             "seconds_cut": round(cut, 1), "clips_used": len({s["clip_id"] for s in edl["segments"]}), "clips_total": len(clip_paths),
             "shots": len(edl["segments"]), "music": res["music"], "thumb": thumb if thumb.exists() else None,
-            "ai_edl": ai_edl, "final_edl": edl, "plan_how": how, "render_seconds": round(render_s, 2)}
+            "ai_edl": ai_edl, "final_edl": edl, "analyses": analyses, "plan_how": how, "render_seconds": round(render_s, 2)}
 
 
 def match_reference(video_paths: list[Path], work: Path, say) -> dict:

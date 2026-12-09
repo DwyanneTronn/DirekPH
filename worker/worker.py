@@ -15,7 +15,7 @@ import traceback  # noqa: E402
 from datetime import datetime, timedelta, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from direk import ai  # noqa: E402
+from direk import ai, brain, media  # noqa: E402
 
 from direk import analyze, brand, edl as edl_lib  # noqa: E402
 
@@ -113,6 +113,10 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     if res["thumb"]:
         store.upload("renders", f"{base}.jpg", res["thumb"], "image/jpeg")
         thumb_path = f"{base}.jpg"
+    for clip, path in zip(clips, paths):               # keep each clip's speech so the timeline can snap trims to words
+        a = next((x for x in res.get("analyses", []) if x["name"] == path.name), None)
+        if a and a.get("transcript_segments") is not None and not clip.get("transcript"):
+            store.patch("clips", {"id": clip["id"]}, {"transcript": a["transcript_segments"]})
     ai_version = None
     if res["ai_edl"]:                                  # history is append-only: the AI cut is saved as ai_v<n>
         ai_version = next_edl_version(project["id"])
@@ -120,7 +124,7 @@ def handle_render(job: dict, log: store.JobLog, work: Path):
     elif want:
         ai_version = None
     maybe_save_training_pair(project, res)
-    result = {k: v for k, v in res.items() if k not in ("thumb", "ai_edl", "final_edl")} | {
+    result = {k: v for k, v in res.items() if k not in ("thumb", "ai_edl", "final_edl", "analyses")} | {
         "style_name": style_name, "thumb_path": thumb_path, "edl_version": want or ai_version, "ai_edl_version": ai_version}
     store.patch("projects", {"id": project["id"]}, {"status": "done"})
     log.done(output_path=f"{base}.mp4", result=result, cost_php=ai.pesos(scope), **metrics(scope, res))
@@ -203,8 +207,41 @@ def handle_brand_words(job: dict, log: store.JobLog, work: Path):
     log.done(result={"profile_id": row["id"]}, cost_php=ai.pesos(scope), **metrics(scope, {}))
 
 
+def _project_clips(job: dict) -> tuple[dict, dict, list[dict]]:
+    project = store.select("projects", id=f"eq.{job['project_id']}")[0]
+    cfg, _name, _pid = project_brand(project)
+    return project, cfg, store.select("clips", project_id=f"eq.{project['id']}", order="order.asc")
+
+
+def handle_hook_options(job: dict, log: store.JobLog, work: Path):
+    project, cfg, clips = _project_clips(job)
+    log.say("Looking for other strong openings…", 20)
+    paths = _download_all("raw-clips", clips, work)
+    infos = []
+    for clip, path in zip(clips, paths):
+        infos.append({"id": clip["id"], "name": path.name, "duration": float(clip["duration_sec"]),
+                      "transcript_segments": clip.get("transcript") or [], "frames": media.keyframes(path, work / f"f_{clip['id']}", every=2.0, max_frames=5)})
+    scope = ai.start_scope()
+    edl_now = (job.get("params") or {}).get("edl") or {}
+    first = (edl_now.get("segments") or [None])[0]
+    opts = brain.hook_options(infos, first, brand.edit_profile(cfg))
+    log.done(result={"options": opts}, cost_php=ai.pesos(scope), **metrics(scope, {}))
+
+
+def handle_regen_captions(job: dict, log: store.JobLog, work: Path):
+    project, cfg, clips = _project_clips(job)
+    edl_now = (job.get("params") or {}).get("edl")
+    if not edl_now or edl_lib.validate(edl_now):
+        raise RuntimeError("That edit is not valid.")
+    log.say("Writing new captions…", 30)
+    scope = ai.start_scope()
+    caps = brain.regen_captions(edl_now, {c["id"]: c.get("transcript") or [] for c in clips}, brand.edit_profile(cfg))
+    log.done(result={"captions": caps}, cost_php=ai.pesos(scope), **metrics(scope, {}))
+
+
 HANDLERS = {"render": handle_render, "reference_style": handle_reference, "brand_from_videos": handle_brand_videos,
-            "brand_from_words": handle_brand_words}
+            "brand_from_words": handle_brand_words, "hook_options": handle_hook_options,
+            "regen_captions": handle_regen_captions}
 
 
 def process(job: dict):
