@@ -51,7 +51,7 @@
       "expo-web-browser",
       "expo-font",
       "expo-splash-screen",
-      "expo-audio"
+      ["expo-audio", { "microphonePermission": "Direk records your voice-over while you watch your edit." }]
     ],
     "experiments": {
       "typedRoutes": false

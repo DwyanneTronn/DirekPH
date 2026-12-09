@@ -50,6 +50,14 @@ x = E.splitAt(x, E.segStarts(x)[1] + 0.5);
 if (x.segments.length > 2) x = E.moveSegment(x, 2, 1);
 if (x.captions.length) x = E.setCaptionText(x, x.captions[0].id, 'Edited on the phone');
 x = E.setMusic(x, null);
+x = E.setMotion(x, x.segments[0].id, 'zoom in');
+x = E.setSegmentGrade(x, x.segments[1].id, 'vintage');
+x = E.setTransition(x, x.segments[1].id, 'flash');
+x = E.setSegmentVolume(x, x.segments[0].id, 0.6);
+x = E.addOverlay(x, 1, '⛳', 'sticker');
+x = E.addOverlay(x, 2, 'Hole 3', 'text');
+x = E.updateOverlay(x, x.overlays[1].id, {{font_family: 'Bangers', color: '#FFE14D', x: 0.5, y: 0.8}});
+if (x.captions.length) x = E.setCaptionStyle(x, x.captions[0].id, {{font_family: 'Lobster', color: '#FF8FB1'}});
 fs.writeFileSync('{OUT}/user.json', JSON.stringify(x));
 """)
 r = subprocess.run(["node", str(js)], capture_output=True, text=True)

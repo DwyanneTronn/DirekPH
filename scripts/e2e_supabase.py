@@ -213,6 +213,24 @@ def main():
         jp = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"mode": "preview", "edl": edit}})["id"], 240)
         check(jp["status"] == "done" and jp["result"].get("preview_path"), f"preview rendered ({jp.get('error') or 'ok'}): {jp['result'].get('duration')}s")
         check(abs(jp["result"]["duration"] - edlmod.duration(edit)) < 0.4, "preview length matches the edit, so the ticker and picture agree")
+        # editor v3: voice-over upload + every new field rendered through the real worker
+        import tempfile
+        vo_file = Path(tempfile.mkdtemp()) / "vo.m4a"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", str(vo_file)], check=True)
+        vo_path = f"{uid}/voiceovers/e2e.m4a"
+        api.upload("raw-clips", vo_path, vo_file)
+        v3 = json.loads(json.dumps(edit))
+        v3["segments"][0].update({"crop": {"x": 0.5, "y": 0.5, "scale": 1}, "crop_end": {"x": 0.5, "y": 0.5, "scale": 1.6}, "volume": 0.5, "grade": "vintage", "transition_in": "flash"})
+        v3["captions"] = (v3["captions"] or [{"id": "k", "start_sec": 0, "end_sec": 1, "text": "hi"}])
+        v3["captions"][0].update({"font_family": "Bangers", "color": "#FF0000", "size_scale": 1.3, "position": "top"})
+        v3["overlays"] = [{"id": "o1", "type": "sticker", "start_sec": 0, "end_sec": 1.5, "content": "⛳", "x": 0.8, "y": 0.2, "animation": "pop"}]
+        v3["voiceovers"] = [{"id": "v1", "path": vo_path, "start_sec": 0.5, "duration_sec": 2, "volume_db": 0}]
+        check(edlmod.validate(v3) == [], "editor v3 EDL validates")
+        j3 = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"mode": "preview", "edl": v3}})["id"], 240)
+        check(j3["status"] == "done", f"preview with keyframes, filters, overlay, caption style and voice-over renders ({j3.get('error') or 'ok'})")
+        stolen = json.loads(json.dumps(v3)); stolen["voiceovers"][0]["path"] = "00000000-0000-0000-0000-000000000000/voiceovers/x.m4a"
+        j4 = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"mode": "preview", "edl": stolen}})["id"], 120)
+        check(j4["status"] == "failed", "a voice-over from someone else's folder is refused")
         bad = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"edl": {"nonsense": 1}}})["id"], 60)
         check(bad["status"] == "failed", "an invalid EDL is rejected, not rendered")
         print(f"\nPASSED ({ok_count} checks)")

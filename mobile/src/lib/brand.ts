@@ -165,3 +165,12 @@ export async function deleteTrainingPairs(): Promise<void> {
   const { error } = await supabase.from('training_pairs').delete().eq('user_id', await uid());
   if (error) throw error;
 }
+
+/** Uploads a voice-over recording into the user's own folder; returns the storage path the EDL stores. */
+export async function uploadVoiceover(uri: string): Promise<string> {
+  const user = await uid();
+  const ext = (uri.split('?')[0].split('.').pop() || 'm4a').toLowerCase().slice(0, 4);
+  const path = `${user}/voiceovers/${Crypto.randomUUID()}.${ext}`;
+  await uploadFile('raw-clips', path, uri, ext === 'm4a' ? 'audio/mp4' : 'audio/mpeg', () => {});
+  return path;
+}

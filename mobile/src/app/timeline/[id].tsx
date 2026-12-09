@@ -2,15 +2,19 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
 import { VideoView } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, Switch, Text, TextInput, useWindowDimensions, View, Pressable } from 'react-native';
+import { Alert, ScrollView, Text, useWindowDimensions, View, Pressable } from 'react-native';
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { GestureDetector, usePanGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CaptionText, Slide } from '../../components/controls';
+import { CaptionText } from '../../components/controls';
+import { AudioPanel, EditPanel, FilterPanel, StickerPanel, T, TextPanel, Tool } from '../../components/timeline/Panels';
+import { FONT_NAME } from '../../lib/fonts';
 import { PhoneFrame } from '../../components/PhoneFrame';
 import { MAX_PPS, MIN_PPS, Selection, Tracks } from '../../components/timeline/Tracks';
 import { usePreview } from '../../components/timeline/usePreview';
 import { Button, C, Chip, Err, F, P, Row, tap } from '../../components/ui';
 import {
-  askCaptions, askHookOptions, askPreview, EdlVersion, exportEdl, getDraft, getProfile, getTranscripts, listEdlVersions, listProfiles, saveDraft,
+  askCaptions, askHookOptions, askPreview, EdlVersion, exportEdl, getDraft, getProfile, getTranscripts, listEdlVersions, listProfiles, saveDraft, uploadVoiceover,
 } from '../../lib/brand';
 import { BrandCfg, DEFAULT_CFG } from '../../lib/brandLogic';
 import { friendlyError, getProject, listClips, signedUrl, watchJob } from '../../lib/data';
@@ -37,6 +41,11 @@ export default function Timeline() {
   const [missing, setMissing] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [hooks, setHooks] = useState<E.HookOption[] | null>(null);
+  const [tool, setTool] = useState<Tool>('edit');
+  const [recording, setRecording] = useState<{ startT: number } | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const videoRef = useRef<VideoView>(null);
+  const failedHash = useRef<string | null>(null);
   const [, bump] = useState(0);
   const hist = useRef<E.History<E.Edl> | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -46,7 +55,7 @@ export default function Timeline() {
   const blank: E.Edl = useMemo(() => ({ edl_version: 1, canvas: { width: 1080, height: 1920, fps: 30 }, segments: [], captions: [], grade: 'none' }), []);
   const cur = edl ?? blank;
   const [preview, setPreview] = useState<{ hash: string; url: string } | null>(null);
-  const hash = useMemo(() => JSON.stringify([cur.segments, cur.captions, cur.music, cur.grade]), [cur]);
+  const hash = useMemo(() => JSON.stringify([cur.segments, cur.captions, cur.music, cur.grade, cur.overlays, cur.voiceovers]), [cur]);
   const fresh = preview?.hash === hash;
   const pv = usePreview(cur, urls, preview?.url ?? null, fresh);
   const resync = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,8 +68,9 @@ export default function Timeline() {
         const [project, versions, draft, clips, tr] = await Promise.all([getProject(id), listEdlVersions(id), getDraft(id), listClips(id), getTranscripts(id)]);
         const latest: EdlVersion | undefined = versions[versions.length - 1];
         const useDraft = draft && (!latest || draft.base_version === null || draft.base_version >= latest.version);
-        const start = (useDraft ? draft!.edl : latest?.edl) ?? null;
-        if (!start) { setMissing(true); return; }
+        const raw = (useDraft ? draft!.edl : latest?.edl) ?? null;
+        if (!raw) { setMissing(true); return; }
+        const start = E.withIds(raw);
         hist.current = new E.History(start);
         setEdl(start); setBaseVersion(latest?.version ?? null); setTranscripts(tr);
         setClipDur(Object.fromEntries(clips.map(c => [c.id, Number(c.duration_sec)])));
@@ -77,12 +87,13 @@ export default function Timeline() {
   // first frame once the clips are ready
   const ready = edl && Object.keys(urls).length > 0;
   const askedFirst = useRef(false);
+  useEffect(() => { if (ready && !askedFirst.current) { askedFirst.current = true; pv.finishSeek(0); } }, [ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the preview current: a moment after you stop editing, Direk rebuilds it so Play always sounds like your edit.
   useEffect(() => {
-    if (!ready || askedFirst.current) return;
-    askedFirst.current = true;
-    pv.finishSeek(0);
-    makePreview(false);
-  }, [ready]);                                                           // eslint-disable-line react-hooks/exhaustive-deps
+    if (!ready || fresh || working || recording || failedHash.current === hash) return;
+    const timer = setTimeout(() => makePreview(false), preview ? 2200 : 400);
+    return () => clearTimeout(timer);
+  }, [ready, fresh, hash, working, recording]);                           // eslint-disable-line react-hooks/exhaustive-deps
 
   // thumbnails: one per segment, made lazily from the signed URL
   useEffect(() => {
@@ -128,30 +139,31 @@ export default function Timeline() {
 
   const selSeg = selected?.kind === 'seg' ? cur.segments.find(s => s.id === selected.id) : undefined;
   const selCap = selected?.kind === 'cap' ? cur.captions.find(c => c.id === selected.id) : undefined;
+  const selOv = selected?.kind === 'ov' ? (cur.overlays ?? []).find(o => o.id === selected.id) : undefined;
 
   // ---------------------------------------------------------------- background jobs (hook options, new captions)
-  function runJob(label: string, start: () => Promise<{ id: string }>, done: (result: any) => void) {
+  function runJob(label: string, start: () => Promise<{ id: string }>, done: (result: any) => void, onFail?: () => void) {
     setErr(null); setWorking(label);
     start().then(job => {
       stopJob.current?.();
       stopJob.current = watchJob(job.id, j => {
-        if (j.status === 'failed') { stopJob.current?.(); setWorking(null); setErr(j.error || 'That did not work. Try again.'); }
+        if (j.status === 'failed') { stopJob.current?.(); setWorking(null); onFail?.(); setErr(j.error || 'That did not work. Try again.'); }
         if (j.status === 'done') { stopJob.current?.(); setWorking(null); done(j.result); }
       });
-    }).catch(e => { setWorking(null); setErr(friendlyError(e)); });
+    }).catch(e => { setWorking(null); onFail?.(); setErr(friendlyError(e)); });
   }
 
   /** Make a small render of the current cut so Play shows and sounds exactly like the result. */
   function makePreview(thenPlay: boolean) {
     const snapshot = hist.current!.present;
-    const snapHash = JSON.stringify([snapshot.segments, snapshot.captions, snapshot.music, snapshot.grade]);
+    const snapHash = JSON.stringify([snapshot.segments, snapshot.captions, snapshot.music, snapshot.grade, snapshot.overlays, snapshot.voiceovers]);
     runJob('Preparing preview…', () => askPreview(id, snapshot), async r => {
       try {
         const url = await signedUrl('renders', r?.preview_path, 7200);
         if (thenPlay) pv.queuePlay();
         setPreview({ hash: snapHash, url });
-      } catch (e) { setErr(friendlyError(e)); }
-    });
+      } catch (e) { failedHash.current = snapHash; setErr(friendlyError(e)); }
+    }, () => { failedHash.current = snapHash; });
   }
 
   async function doExport() {
@@ -163,13 +175,68 @@ export default function Timeline() {
     catch (e) { setWorking(null); setErr(friendlyError(e)); }
   }
 
-  // ---------------------------------------------------------------- layout
+  // ---------------------------------------------------------------- voice-over (records while the preview plays silently)
+  const recStart = useRef(0);
+  async function startVoice() {
+    setErr(null);
+    if (!fresh || !preview) { setErr('The preview is still updating. Try again in a few seconds.'); return; }
+    try {
+      const perm = await AudioModule.requestRecordingPermissionsAsync();
+      if (!perm.granted) { setErr('Allow the microphone for Direk in Settings to record a voice-over.'); return; }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      pv.player.muted = true;
+      if (!pv.play()) { await recorder.stop(); setErr('The preview is still updating. Try again in a few seconds.'); return; }
+      recStart.current = Date.now();
+      setRecording({ startT: pv.tRef.current });
+    } catch (e) { setRecording(null); setErr(`Could not start recording: ${friendlyError(e)}`); }
+  }
+  async function stopVoice() {
+    const rec = recording;
+    if (!rec) return;
+    setRecording(null); setWorking('Saving voice-over…');
+    try {
+      const secs = (Date.now() - recStart.current) / 1000;
+      await recorder.stop();
+      pv.pause(); pv.player.muted = false;
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      if (!recorder.uri || secs < 0.4) { setWorking(null); setErr('That recording was too short.'); return; }
+      const path = await uploadVoiceover(recorder.uri);
+      const next = E.addVoiceover(hist.current!.present, { path, start_sec: rec.startT, duration_sec: secs });
+      commit(next);
+      setSelected({ kind: 'vo', id: next.voiceovers![next.voiceovers!.length - 1].id });
+      setWorking(null);
+    } catch (e) { setWorking(null); pv.player.muted = false; setErr(`Could not save the voice-over: ${friendlyError(e)}`); }
+  }
+  useEffect(() => { if (recording && !pv.playing && Date.now() - recStart.current > 800) stopVoice(); }, [pv.playing]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------------------------------------------------------------- layout + preview gestures
   const total = E.totalDur(cur);
-  const previewH = Math.min(height * 0.34, 330);
+  const previewH = Math.min(height * 0.3, 300);
   const frameW = previewH * 9 / 16;
   const viewport = width - 24;
+  const togglePlay = () => { if (pv.playing) pv.pause(); else if (!pv.play() && !working) makePreview(true); };
+  const tapPlay = useTapGesture({ runOnJS: true, onActivate: togglePlay });
+  const dragOverlay = usePanGesture({
+    runOnJS: true, enabled: !!selOv, minDistance: 4,
+    onUpdate: e => { if (selOv && hist.current) commit(E.updateOverlay(hist.current.present, selOv.id!, { x: e.x / frameW, y: e.y / previewH }), `ov-${selOv.id}`); },
+  });
+  const previewGesture = useSimultaneousGestures(tapPlay, dragOverlay);
+  const where = (p?: string) => (p === 'top' ? 'flex-start' : p === 'lower-third' ? 'flex-end' : 'center') as 'flex-start' | 'flex-end' | 'center';
   const activeCaps = pv.useProxy ? [] : cur.captions.filter(c => pv.t >= c.start_sec && pv.t < c.end_sec);
-  const justify = brand.captions.position === 'top' ? 'flex-start' : brand.captions.position === 'lower-third' ? 'flex-end' : 'center';
+  const shownOverlays = pv.useProxy ? [] : (cur.overlays ?? []).filter(o => (pv.t >= o.start_sec && pv.t < o.end_sec) || o.id === selOv?.id);
+  const capCfg = (c: E.Caption): BrandCfg => ({ ...brand, captions: { ...brand.captions,
+    ...(c.font_family ? { font_family: c.font_family as any } : {}), ...(c.color ? { color: c.color, highlight_color: c.color } : {}),
+    size: brand.captions.size * (c.size_scale ?? 1) } });
+  const pick = (s: Selection) => {
+    setSelected(s); setHooks(null);
+    if (!s) return;
+    if (s.kind === 'seg') setTool('edit');
+    else if (s.kind === 'cap') setTool('text');
+    else if (s.kind === 'ov') setTool((cur.overlays ?? []).find(o => o.id === s.id)?.type === 'sticker' ? 'sticker' : 'text');
+    else setTool('audio');
+  };
 
   if (missing) return (
     <View style={{ flex: 1, backgroundColor: C.bg, padding: 20, paddingTop: insets.top + 20 }}>
@@ -187,11 +254,17 @@ export default function Timeline() {
   );
 
   const h = hist.current!;
+  const busyPreview = working === 'Preparing preview…';
+  const TOOLS: { id: Tool; label: string }[] = [
+    { id: 'edit', label: 'Edit' }, { id: 'audio', label: 'Audio' }, { id: 'text', label: 'Text' },
+    { id: 'sticker', label: 'Stickers' }, { id: 'filter', label: 'Filters' }, { id: 'ai', label: 'AI' }];
+  const fs = (o: E.Overlay) => brand.captions.size * (o.type === 'sticker' ? 1.6 : 0.9) * (o.size_scale ?? 1) * (frameW / 1080);
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 6 }}>
       {/* top bar */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, marginBottom: 6 }}>
-        <Button title="Close" ghost onPress={async () => { pv.pause(); await flush(); router.back(); }} style={{ marginTop: 0, minHeight: 38, paddingHorizontal: 12 }} />
+        <Button title="Close" ghost onPress={async () => { pv.pause(); if (recording) await recorder.stop().catch(() => {}); await flush(); router.back(); }} style={{ marginTop: 0, minHeight: 38, paddingHorizontal: 12 }} />
         <Text style={{ fontFamily: F.sansMed, fontSize: 12, color: C.dim }}>{saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved changes'}</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <Button title="Undo" ghost onPress={undo} disabled={!h.canUndo} style={{ marginTop: 0, minHeight: 38, paddingHorizontal: 10 }} />
@@ -200,25 +273,46 @@ export default function Timeline() {
         </View>
       </View>
 
-      {/* preview */}
+      {/* preview: tap to play or pause, drag a selected text or sticker to move it */}
       <View style={{ alignItems: 'center' }}>
-        <PhoneFrame width={frameW}>
-          <VideoView player={pv.player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} />
-          <View pointerEvents="none" style={{ position: 'absolute', inset: 0, justifyContent: justify, alignItems: 'center', paddingVertical: frameW * 0.22 }}>
-            {activeCaps.map(c => <CaptionText key={c.id} text={c.text} cfg={brand} hook={c.style_ref === 'hook'} scale={frameW / 1080} />)}
+        <GestureDetector gesture={previewGesture}>
+          <View>
+            <PhoneFrame width={frameW}>
+              <VideoView ref={videoRef} player={pv.player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} fullscreenOptions={{ enable: true }} />
+              <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+                {activeCaps.map(c => (
+                  <View key={c.id} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: where(c.position ?? brand.captions.position), alignItems: 'center', paddingVertical: frameW * 0.22 }}>
+                    <CaptionText text={c.text} cfg={capCfg(c)} hook={c.style_ref === 'hook'} scale={frameW / 1080} />
+                  </View>
+                ))}
+                {shownOverlays.map(o => (
+                  <View key={o.id} style={{ position: 'absolute', left: (o.x ?? 0.5) * frameW - frameW, width: frameW * 2, top: (o.y ?? 0.5) * previewH - fs(o) * 0.75, alignItems: 'center' }}>
+                    <Text style={{ fontSize: fs(o), color: o.color ?? brand.captions.color, fontFamily: o.type === 'text' && o.font_family ? (FONT_NAME as any)[o.font_family] : o.type === 'text' ? (FONT_NAME as any)[brand.captions.font_family] : undefined,
+                      textShadowColor: '#000', textShadowRadius: 3, borderWidth: o.id === selOv?.id ? 1 : 0, borderColor: C.acc, borderStyle: 'dashed' }}>{o.content}</Text>
+                  </View>
+                ))}
+              </View>
+              {!pv.playing ? (
+                <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ color: '#fff', fontSize: 24, marginLeft: 4 }}>{busyPreview ? '…' : '▶'}</Text>
+                  </View>
+                </View>
+              ) : null}
+            </PhoneFrame>
           </View>
-        </PhoneFrame>
+        </GestureDetector>
         <Text style={{ fontFamily: F.sans, fontSize: 11, color: fresh ? C.dim : C.hot, marginTop: 4, textAlign: 'center', paddingHorizontal: 20 }}>
-          {working === 'Preparing preview…' ? 'Building a preview of your cut…' : fresh ? 'Preview matches your edit. Low quality; export for full quality.' : 'You changed the cut. Tap Play to refresh the preview (a few seconds). Until then you see the original clip.'}
+          {recording ? 'Recording your voice-over…' : busyPreview ? 'Updating the preview with your changes…' : fresh ? 'Tap the video to play. Preview is low quality; Export is full quality.' : 'Showing the original clip until the preview catches up.'}
         </Text>
       </View>
 
       {/* transport */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, marginVertical: 6 }}>
-        <Button title={pv.playing ? 'Pause' : working === 'Preparing preview…' ? 'Preparing…' : 'Play'} disabled={working === 'Preparing preview…'}
-          onPress={() => { if (pv.playing) pv.pause(); else if (!pv.play()) makePreview(true); }} style={{ marginTop: 0, minHeight: 40, minWidth: 110 }} />
+        <Button title={pv.playing ? 'Pause' : busyPreview ? 'Updating…' : 'Play'} disabled={busyPreview && !pv.playing} onPress={togglePlay} style={{ marginTop: 0, minHeight: 40, minWidth: 100 }} />
         <Text style={{ fontFamily: F.sansBold, fontSize: 14, color: C.ink }}>{fmt(pv.t)} / {fmt(total)}</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
+          <Button title="Full" ghost onPress={() => { if (pv.useProxy) videoRef.current?.enterFullscreen(); else setErr('The preview is updating. Try again in a few seconds.'); }} style={{ marginTop: 0, minHeight: 40, paddingHorizontal: 12 }} />
           <Button title="−" ghost onPress={() => setPps(p => Math.max(MIN_PPS, p / 1.4))} style={{ marginTop: 0, minHeight: 40, minWidth: 44, paddingHorizontal: 0 }} />
           <Button title="+" ghost onPress={() => setPps(p => Math.min(MAX_PPS, p * 1.4))} style={{ marginTop: 0, minHeight: 40, minWidth: 44, paddingHorizontal: 0 }} />
         </View>
@@ -227,105 +321,64 @@ export default function Timeline() {
       {/* tracks */}
       <View style={{ paddingHorizontal: 12 }}>
         <Tracks edl={cur} tSV={pv.tSV} pps={pps} width={viewport} selected={selected} thumbs={thumbs} boundaries={boundaries} musicTitle={musicTitle}
-          onScrubStart={() => pv.pause()} onScrub={pv.seek} onScrubEnd={pv.finishSeek} onZoom={setPps} onSelect={s => { setSelected(s); setHooks(null); }}
+          onScrubStart={() => pv.pause()} onScrub={pv.seek} onScrubEnd={pv.finishSeek} onZoom={setPps} onSelect={pick}
           onTrim={(sid, side, sec) => commit(E.trimSegment(h.present, sid, side, sec, clipDur), `trim-${sid}-${side}`)}
           onReorder={(from, to) => commit(E.moveSegment(h.present, from, to))}
-          onRetime={(cid, a, b) => commit(E.retimeCaption(h.present, cid, a, b), `retime-${cid}`)} />
+          onRetime={(kind, rid, a, b) => commit(kind === 'cap' ? E.retimeCaption(h.present, rid, a, b) : kind === 'ov' ? E.retimeOverlay(h.present, rid, a, b) : E.updateVoiceover(h.present, rid, { start_sec: a }), `retime-${kind}-${rid}`)} />
       </View>
 
-      {/* tools */}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
-        {working && working !== 'Saving your edit…' ? <P dim>{working}</P> : null}
+      {/* tool panel */}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+        {working && !busyPreview && working !== 'Saving your edit…' ? <P dim>{working}</P> : null}
         <Err text={err} />
-
-        {selSeg ? (
+        {tool === 'edit' ? <EditPanel edl={cur} commit={commit} seg={selSeg} t={pv.tRef.current} onDelete={() => { if (selSeg) { commit(E.deleteSegment(h.present, selSeg.id)); setSelected(null); } }} /> : null}
+        {tool === 'audio' ? <AudioPanel edl={cur} commit={commit} selected={selected}
+          rec={{ recording: !!recording, busy: working === 'Saving voice-over…', onStart: startVoice, onStop: stopVoice }} /> : null}
+        {tool === 'text' ? <TextPanel edl={cur} commit={commit} cap={selCap} ov={selOv} t={pv.tRef.current}
+          onDeleteCap={() => { if (selCap) { commit(E.deleteCaption(h.present, selCap.id)); setSelected(null); } }}
+          onDeleteOv={() => { if (selOv) { commit(E.deleteOverlay(h.present, selOv.id!)); setSelected(null); } }} /> : null}
+        {tool === 'sticker' ? <StickerPanel edl={cur} commit={commit} ov={selOv} t={pv.tRef.current}
+          onDeleteOv={() => { if (selOv) { commit(E.deleteOverlay(h.present, selOv.id!)); setSelected(null); } }} /> : null}
+        {tool === 'filter' ? <FilterPanel edl={cur} commit={commit} /> : null}
+        {tool === 'ai' ? (
           <View>
-            <Text style={tool.title}>Shot {cur.segments.indexOf(selSeg) + 1}{cur.segments[0] === selSeg ? ' (hook)' : ''} · {E.segDur(selSeg).toFixed(1)}s · drag the red handles to trim</Text>
+            <Text style={T.title}>Let Direk rewrite parts for you</Text>
             <Row>
-              <Button title="Split here" ghost style={tool.b} onPress={() => commit(E.splitAt(h.present, pv.tRef.current))} />
-              <Button title="Duplicate" ghost style={tool.b} onPress={() => commit(E.duplicateSegment(h.present, selSeg.id))} />
-              <Button title="Delete" ghost style={tool.b} disabled={cur.segments.length <= 1}
-                onPress={() => { commit(E.deleteSegment(h.present, selSeg.id)); setSelected(null); }} />
-            </Row>
-            <Text style={tool.label}>Speed</Text>
-            <Row>{E.SPEEDS.map(s => <Chip key={s} on={E.speedOf(selSeg) === s} onPress={() => commit(E.setSpeed(h.present, selSeg.id, s))}>{s}x</Chip>)}</Row>
-            <P dim style={{ marginTop: 8 }}>Hold a shot, then drag sideways to reorder.</P>
-          </View>
-        ) : null}
-
-        {selCap ? (
-          <View>
-            <Text style={tool.title}>Caption · {selCap.start_sec.toFixed(1)}s to {selCap.end_sec.toFixed(1)}s · drag the red edges to retime</Text>
-            <TextInput value={selCap.text} onChangeText={t => commit(E.setCaptionText(h.present, selCap.id, t), `text-${selCap.id}`)} multiline maxLength={200}
-              style={tool.input} placeholder="Caption text" placeholderTextColor="#9a8f7d" />
-            <Text style={tool.label}>Tap a word to highlight it</Text>
-            <Row>{E.words(selCap.text).map((w, i) => (
-              <Chip key={`${w}${i}`} on={(selCap.emphasis_words ?? []).some(x => x.toLowerCase() === w.toLowerCase())} onPress={() => commit(E.toggleEmphasis(h.present, selCap.id, w))}>{w}</Chip>
-            ))}</Row>
-            <Row style={{ marginTop: 8 }}>
-              <Button title="Delete caption" ghost style={tool.b} onPress={() => { commit(E.deleteCaption(h.present, selCap.id)); setSelected(null); }} />
-            </Row>
-          </View>
-        ) : null}
-
-        {selected?.kind === 'music' ? (
-          <View>
-            <Text style={tool.title}>Music</Text>
-            <Row>
-              <Chip on={!cur.music} onPress={() => commit(E.setMusic(h.present, null))}>No music</Chip>
-              {TRACKS.map(tr => <Chip key={tr.id} on={cur.music?.track_id === tr.id} onPress={() => commit(E.setMusic(h.present, tr.id))}>{tr.title} · {tr.mood}</Chip>)}
-            </Row>
-            {cur.music ? (
-              <View>
-                <Text style={tool.label}>Volume</Text>
-                <Slide value={cur.music.volume_db ?? -18} min={-40} max={0} step={1} onChange={v => commit(E.setMusicVolume(h.present, v), 'music-vol')} format={v => `${Math.round(v)} dB`} />
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-                  <Text style={{ fontFamily: F.sansMed, color: C.ink, flex: 1 }}>Lower the music when someone talks</Text>
-                  <Switch value={cur.music.duck_under_speech !== false} onValueChange={v => { tap(); commit(E.setDuck(h.present, v)); }} trackColor={{ true: C.acc, false: C.line }} thumbColor={C.paper} />
-                </View>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {!selected ? (
-          <View>
-            <Text style={tool.title}>Tap a shot, caption or the music bar to edit it. Drag the timeline to scrub, pinch to zoom.</Text>
-            <Row>
-              <Button title="Add caption here" ghost style={tool.b} onPress={() => { const e = E.addCaption(h.present, pv.tRef.current); commit(e); setSelected({ kind: 'cap', id: e.captions.find(c => !h.present.captions.some(o => o.id === c.id))?.id ?? '' }); }} />
-              <Button title="Try another hook" ghost style={tool.b} busy={working === 'Finding other openings…'}
+              <Button title="Try another hook" ghost style={T.small} busy={working === 'Finding other openings…'}
                 onPress={() => runJob('Finding other openings…', () => askHookOptions(id, h.present), r => setHooks(r?.options ?? []))} />
-              <Button title="Regenerate captions" ghost style={tool.b} busy={working === 'Writing new captions…'}
+              <Button title="Regenerate captions" ghost style={T.small} busy={working === 'Writing new captions…'}
                 onPress={() => Alert.alert('Replace all captions?', 'Direk writes new ones for this cut. You can undo it.', [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Regenerate', onPress: () => runJob('Writing new captions…', () => askCaptions(id, h.present), r => commit(E.replaceCaptions(h.present, r?.captions ?? []))) }])} />
             </Row>
-            <Text style={tool.label}>Look</Text>
-            <Row>{['none', 'warm', 'punchy', 'film'].map(g => <Chip key={g} on={cur.grade === g} onPress={() => commit(E.setGrade(h.present, g))}>{g}</Chip>)}</Row>
-          </View>
-        ) : null}
-
-        {hooks ? (
-          <View style={{ marginTop: 12 }}>
-            <Text style={tool.title}>Pick an opening</Text>
-            {hooks.length === 0 ? <P dim>No other openings found.</P> : hooks.map((o, i) => (
-              <Pressable key={i} onPress={() => { tap(); commit(E.replaceHook(h.present, o)); setHooks(null); }}
-                style={{ backgroundColor: C.card, borderColor: C.ink, borderWidth: 1.5, borderRadius: 14, padding: 12, marginBottom: 8 }}>
-                <Text style={{ fontFamily: F.sansBold, color: C.ink }}>{o.caption || '(no caption)'}</Text>
-                <Text style={{ fontFamily: F.sans, color: C.dim, fontSize: 12 }}>{o.in_sec.toFixed(1)}s to {o.out_sec.toFixed(1)}s of a clip</Text>
-              </Pressable>
-            ))}
-            <Button title="Keep my hook" ghost onPress={() => setHooks(null)} />
+            {hooks ? (
+              <View style={{ marginTop: 12 }}>
+                <Text style={T.title}>Pick an opening</Text>
+                {hooks.length === 0 ? <P dim>No other openings found.</P> : hooks.map((o, i) => (
+                  <Pressable key={i} onPress={() => { tap(); commit(E.replaceHook(h.present, o)); setHooks(null); }}
+                    style={{ backgroundColor: C.card, borderColor: C.ink, borderWidth: 1.5, borderRadius: 14, padding: 12, marginBottom: 8 }}>
+                    <Text style={{ fontFamily: F.sansBold, color: C.ink }}>{o.caption || '(no caption)'}</Text>
+                    <Text style={{ fontFamily: F.sans, color: C.dim, fontSize: 12 }}>{o.in_sec.toFixed(1)}s to {o.out_sec.toFixed(1)}s of a clip</Text>
+                  </Pressable>
+                ))}
+                <Button title="Keep my hook" ghost onPress={() => setHooks(null)} />
+              </View>
+            ) : null}
           </View>
         ) : null}
       </ScrollView>
+
+      {/* toolbar */}
+      <View style={{ borderTopWidth: 1.5, borderColor: C.ink, backgroundColor: C.card, paddingBottom: insets.bottom }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 8, gap: 8 }}>
+          {TOOLS.map(x => (
+            <Pressable key={x.id} onPress={() => { tap(); setTool(x.id); }} accessibilityRole="button" accessibilityState={{ selected: tool === x.id }}
+              style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 14, borderWidth: 1.5, borderColor: C.ink, backgroundColor: tool === x.id ? C.amber : C.bg }}>
+              <Text style={{ fontFamily: tool === x.id ? F.sansBold : F.sansMed, color: C.ink }}>{x.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
     </View>
   );
 }
-
-const tool = {
-  title: { fontFamily: F.sansBold, fontSize: 13, color: C.ink, marginBottom: 8 } as const,
-  label: { fontFamily: F.sansBold, fontSize: 12, color: C.dim, marginTop: 12, marginBottom: 6, letterSpacing: 0.4 } as const,
-  b: { marginTop: 0, minHeight: 40, paddingHorizontal: 12 } as const,
-  input: { borderWidth: 1.5, borderColor: C.ink, borderRadius: 12, backgroundColor: C.card, padding: 10, fontFamily: F.sansMed, fontSize: 16, color: C.ink, minHeight: 48 } as const,
-};

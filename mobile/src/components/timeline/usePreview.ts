@@ -1,6 +1,6 @@
 import { useVideoPlayer, VideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSharedValue } from 'react-native-reanimated';
+import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Edl, locate, totalDur } from '../../lib/edl';
 
 /**
@@ -27,8 +27,9 @@ export function usePreview(edl: Edl, urls: Record<string, string>, proxyUrl: str
   const playingRef = useRef(false);
   const wantPlay = useRef(false);
 
-  const setTime = (v: number, force = false) => {
-    tRef.current = v; tSV.value = v;
+  const setTime = (v: number, force = false, glide = false) => {
+    tRef.current = v;
+    tSV.value = glide ? withTiming(v, { duration: 110, easing: Easing.linear }) : v;      // glide between 10 Hz player updates
     const now = Date.now();
     if (force || now - lastUi.current > 120) { lastUi.current = now; setT(v); }
   };
@@ -57,7 +58,7 @@ export function usePreview(edl: Edl, urls: Record<string, string>, proxyUrl: str
   const useProxy = fresh && !!proxyUrl;
 
   useEffect(() => {
-    const a = prox.addListener('timeUpdate', e => { if (freshRef.current && playingRef.current) setTime(e.currentTime); });
+    const a = prox.addListener('timeUpdate', e => { if (freshRef.current && playingRef.current) setTime(e.currentTime, false, true); });
     const b = prox.addListener('playToEnd', () => { playingRef.current = false; setPlaying(false); setTime(totalDur(edlRef.current), true); });
     return () => { a.remove(); b.remove(); };
   }, [prox]);                                                        // eslint-disable-line react-hooks/exhaustive-deps

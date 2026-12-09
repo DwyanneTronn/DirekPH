@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { Image, Text, View } from 'react-native';
-import Animated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
+import Animated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { Edl, segDur, segStarts, snap, speedOf, totalDur } from '../../lib/edl';
 import { C, F } from '../../lib/theme';
 import { tap } from '../ui';
 
-export type Selection = { kind: 'seg' | 'cap' | 'music'; id: string } | null;
-export const ROW = { ruler: 22, video: 66, caption: 38, music: 30, gap: 6 };
+export type Selection = { kind: 'seg' | 'cap' | 'music' | 'ov' | 'vo'; id: string } | null;
+export const ROW = { ruler: 22, video: 66, caption: 34, overlay: 34, voice: 30, music: 30, gap: 5 };
 export const MIN_PPS = 18, MAX_PPS = 320;
 const HANDLE = 20;
 
@@ -17,7 +17,7 @@ type Props = {
   onScrubStart: () => void; onScrub: (t: number) => void; onScrubEnd: (t: number) => void; onZoom: (pps: number) => void; onSelect: (s: Selection) => void;
   onTrim: (segId: string, side: 'in' | 'out', sourceSec: number) => void;
   onReorder: (from: number, to: number) => void;
-  onRetime: (capId: string, start: number, end: number) => void;
+  onRetime: (kind: 'cap' | 'ov' | 'vo', id: string, start: number, end: number) => void;
 };
 
 function SegBlock({ p, index, left, w, on }: { p: Props; index: number; left: number; w: number; on: boolean }) {
@@ -41,15 +41,14 @@ function SegBlock({ p, index, left, w, on }: { p: Props; index: number; left: nu
   });
   const both = useSimultaneousGestures(select, drag);
   const thumb = p.thumbs[seg.id];
+  const badges = [index === 0 ? 'HOOK' : String(index + 1), speedOf(seg) !== 1 ? `${speedOf(seg)}x` : '', seg.volume === 0 ? 'muted' : '', seg.crop_end ? 'motion' : '', seg.grade ?? ''].filter(Boolean).join(' · ');
   return (
     <GestureDetector gesture={both}>
       <View style={{ position: 'absolute', left: left + 1, width: Math.max(8, w - 2), height: ROW.video, borderRadius: 10, overflow: 'hidden',
         backgroundColor: C.sage, borderWidth: on ? 3 : 1.5, borderColor: on ? C.acc : C.ink, transform: [{ translateX: dx }], zIndex: dragging ? 20 : on ? 5 : 1, opacity: dragging ? 0.85 : 1 }}>
         {thumb ? <Image source={{ uri: thumb }} style={{ position: 'absolute', width: '100%', height: '100%' }} resizeMode="cover" /> : null}
         <View style={{ flex: 1, justifyContent: 'space-between', padding: 4 }}>
-          <Text numberOfLines={1} style={{ fontFamily: F.sansBold, fontSize: 10, color: '#fff', textShadowColor: '#000', textShadowRadius: 3 }}>
-            {index === 0 ? 'HOOK' : index + 1}{speedOf(seg) !== 1 ? `  ${speedOf(seg)}x` : ''}
-          </Text>
+          <Text numberOfLines={1} style={{ fontFamily: F.sansBold, fontSize: 10, color: '#fff', textShadowColor: '#000', textShadowRadius: 3 }}>{badges}</Text>
           <Text style={{ fontFamily: F.sansMed, fontSize: 10, color: '#fff', textShadowColor: '#000', textShadowRadius: 3 }}>{segDur(seg).toFixed(1)}s</Text>
         </View>
       </View>
@@ -82,43 +81,46 @@ function TrimHandle({ p, segId, side, x }: { p: Props; segId: string; side: 'in'
   );
 }
 
-function CapBlock({ p, id }: { p: Props; id: string }) {
-  const cap = p.edl.captions.find(c => c.id === id)!;
-  const on = p.selected?.kind === 'cap' && p.selected.id === id;
-  const select = useTapGesture({ runOnJS: true, onActivate: () => p.onSelect({ kind: 'cap', id }) });
-  const left = cap.start_sec * p.pps, w = Math.max(14, (cap.end_sec - cap.start_sec) * p.pps);
+/** One block on a timed row (caption, text/sticker overlay or voice-over). Selected blocks get drag handles on both edges. */
+function Timed({ p, kind, id, start, end, label, bg, height, fixedLength }: {
+  p: Props; kind: 'cap' | 'ov' | 'vo'; id: string; start: number; end: number; label: string; bg: string; height: number; fixedLength?: boolean;
+}) {
+  const on = p.selected?.kind === kind && p.selected.id === id;
+  const select = useTapGesture({ runOnJS: true, onActivate: () => p.onSelect({ kind, id }) });
+  const left = start * p.pps, w = Math.max(14, (end - start) * p.pps);
   return (
     <>
       <GestureDetector gesture={select}>
-        <View style={{ position: 'absolute', left, width: w, height: ROW.caption, borderRadius: 8, backgroundColor: cap.style_ref === 'hook' ? C.amber : C.sky,
-          borderWidth: on ? 3 : 1.5, borderColor: on ? C.acc : C.ink, paddingHorizontal: 5, justifyContent: 'center', overflow: 'hidden' }}>
-          <Text numberOfLines={1} style={{ fontFamily: F.sansBold, fontSize: 11, color: C.ink }}>{cap.text}</Text>
+        <View style={{ position: 'absolute', left, width: w, height, borderRadius: 8, backgroundColor: bg, borderWidth: on ? 3 : 1.5, borderColor: on ? C.acc : C.ink,
+          paddingHorizontal: 5, justifyContent: 'center', overflow: 'hidden' }}>
+          <Text numberOfLines={1} style={{ fontFamily: F.sansBold, fontSize: 11, color: C.ink }}>{label}</Text>
         </View>
       </GestureDetector>
-      {on ? <CapHandle p={p} cap={cap} side="start" x={left} /> : null}
-      {on ? <CapHandle p={p} cap={cap} side="end" x={left + w} /> : null}
+      {on ? <Edge p={p} kind={kind} id={id} start={start} end={end} side="start" x={left} h={height} fixedLength={fixedLength} /> : null}
+      {on && !fixedLength ? <Edge p={p} kind={kind} id={id} start={start} end={end} side="end" x={left + w} h={height} /> : null}
     </>
   );
 }
 
-function CapHandle({ p, cap, side, x }: { p: Props; cap: Edl['captions'][number]; side: 'start' | 'end'; x: number }) {
-  const start = useRef(0);
+function Edge({ p, kind, id, start, end, side, x, h, fixedLength }: { p: Props; kind: 'cap' | 'ov' | 'vo'; id: string; start: number; end: number; side: 'start' | 'end'; x: number; h: number; fixedLength?: boolean }) {
+  const origin = useRef(0);
   const last = useRef<number | null>(null);
   const pan = usePanGesture({
     runOnJS: true, activeOffsetX: [-3, 3],
-    onBegin: () => { start.current = side === 'start' ? cap.start_sec : cap.end_sec; last.current = null; },
+    onBegin: () => { origin.current = side === 'start' ? start : end; last.current = null; },
     onUpdate: e => {
       const edges = [...segStarts(p.edl), totalDur(p.edl)];                   // snap to shot cuts
-      const s = snap(start.current + e.translationX / p.pps, edges);
+      const s = snap(origin.current + e.translationX / p.pps, edges);
       if (s.snapped && last.current !== s.t) tap();
       last.current = s.snapped ? s.t : null;
-      if (side === 'start') p.onRetime(cap.id, s.t, cap.end_sec); else p.onRetime(cap.id, cap.start_sec, s.t);
+      if (fixedLength) p.onRetime(kind, id, s.t, s.t + (end - start));        // voice-over: the whole recording slides
+      else if (side === 'start') p.onRetime(kind, id, s.t, end); else p.onRetime(kind, id, start, s.t);
     },
   });
   return (
     <GestureDetector gesture={pan}>
-      <View hitSlop={{ left: 10, right: 10 }} style={{ position: 'absolute', left: x - (side === 'start' ? 0 : 14), width: 14, height: ROW.caption, zIndex: 30, backgroundColor: C.acc,
-        borderRadius: 5, borderWidth: 1.5, borderColor: C.ink }} accessibilityLabel={side === 'start' ? 'Caption start' : 'Caption end'} />
+      <View hitSlop={{ left: 10, right: 10 }} style={{ position: 'absolute', left: x - (side === 'start' ? 0 : 14), width: 14, height: h, zIndex: 30, backgroundColor: C.acc,
+        borderRadius: 5, borderWidth: 1.5, borderColor: C.ink }} accessibilityLabel={`${kind} ${side}`} />
     </GestureDetector>
   );
 }
@@ -148,7 +150,9 @@ export function Tracks(p: Props) {
   for (let s = 0; s <= total + 0.01; s += tick) ticks.push(s);
   const sel = p.selected;
   const selIndex = sel?.kind === 'seg' ? edl.segments.findIndex(s => s.id === sel.id) : -1;
-  const height = ROW.ruler + ROW.video + ROW.caption + ROW.music + ROW.gap * 3;
+  const y = { video: ROW.ruler, cap: ROW.ruler + ROW.video + ROW.gap };
+  const yOv = y.cap + ROW.caption + ROW.gap, yVo = yOv + ROW.overlay + ROW.gap, yMu = yVo + ROW.voice + ROW.gap;
+  const height = yMu + ROW.music + ROW.gap;
 
   return (
     <GestureDetector gesture={gesture}>
@@ -157,22 +161,28 @@ export function Tracks(p: Props) {
           {ticks.map(s => (
             <View key={s} style={{ position: 'absolute', left: s * pps, top: 0 }}>
               <View style={{ width: 1, height: 8, backgroundColor: C.dim }} />
-              {Number.isInteger(s) && (s % (tick === 1 ? 1 : tick) === 0) ? <Text style={{ fontFamily: F.sansMed, fontSize: 9, color: C.dim, marginLeft: 2 }}>{s}s</Text> : null}
+              {Number.isInteger(s) ? <Text style={{ fontFamily: F.sansMed, fontSize: 9, color: C.dim, marginLeft: 2 }}>{s}s</Text> : null}
             </View>
           ))}
-          <View style={{ position: 'absolute', top: ROW.ruler }}>
+          <View style={{ position: 'absolute', top: y.video }}>
             {edl.segments.map((s, i) => <SegBlock key={s.id} p={p} index={i} left={starts[i] * pps} w={segDur(s) * pps} on={selIndex === i} />)}
           </View>
           {selIndex >= 0 ? (
-            <View style={{ position: 'absolute', top: ROW.ruler, left: 0 }}>
+            <View style={{ position: 'absolute', top: y.video, left: 0 }}>
               <TrimHandle key={`in-${edl.segments[selIndex].id}`} p={p} segId={edl.segments[selIndex].id} side="in" x={starts[selIndex] * pps} />
               <TrimHandle key={`out-${edl.segments[selIndex].id}`} p={p} segId={edl.segments[selIndex].id} side="out" x={(starts[selIndex] + segDur(edl.segments[selIndex])) * pps} />
             </View>
           ) : null}
-          <View style={{ position: 'absolute', top: ROW.ruler + ROW.video + ROW.gap, left: 0 }}>
-            {edl.captions.map(c => <CapBlock key={c.id} p={p} id={c.id} />)}
+          <View style={{ position: 'absolute', top: y.cap, left: 0 }}>
+            {edl.captions.map(c => <Timed key={c.id} p={p} kind="cap" id={c.id} start={c.start_sec} end={c.end_sec} label={c.text} bg={c.style_ref === 'hook' ? C.amber : C.sky} height={ROW.caption} />)}
           </View>
-          <View style={{ position: 'absolute', top: ROW.ruler + ROW.video + ROW.caption + ROW.gap * 2, left: 0, width: total * pps, height: ROW.music, borderRadius: 8,
+          <View style={{ position: 'absolute', top: yOv, left: 0 }}>
+            {(edl.overlays ?? []).filter(o => o.id).map(o => <Timed key={o.id} p={p} kind="ov" id={o.id!} start={o.start_sec} end={o.end_sec} label={`${o.type === 'sticker' ? '' : 'T '}${o.content}`} bg="#f3c6e0" height={ROW.overlay} />)}
+          </View>
+          <View style={{ position: 'absolute', top: yVo, left: 0 }}>
+            {(edl.voiceovers ?? []).map((v, i) => <Timed key={v.id} p={p} kind="vo" id={v.id} start={v.start_sec} end={v.start_sec + v.duration_sec} label={`Voice ${i + 1}`} bg="#cfe9c9" height={ROW.voice} fixedLength />)}
+          </View>
+          <View style={{ position: 'absolute', top: yMu, left: 0, width: total * pps, height: ROW.music, borderRadius: 8,
             backgroundColor: edl.music ? C.amber : C.card, borderWidth: sel?.kind === 'music' ? 3 : 1.5, borderColor: sel?.kind === 'music' ? C.acc : C.ink, justifyContent: 'center', paddingHorizontal: 8 }}
             onTouchEnd={() => p.onSelect({ kind: 'music', id: 'music' })}>
             <Text style={{ fontFamily: F.sansMed, fontSize: 11, color: C.ink }}>{edl.music ? `♪ ${p.musicTitle ?? edl.music.track_id}` : 'No music. Tap to add'}</Text>
