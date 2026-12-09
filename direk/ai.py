@@ -171,6 +171,49 @@ XAI_STT_URL = os.getenv("XAI_STT_URL", "")            # set if you use Grok spee
 XAI_STT_MODEL = os.getenv("XAI_STT_MODEL", "grok-voice-transcribe-2.0")
 
 
+# "taglish" (default, mixed Tagalog + English as spoken) or "english" (all English output).
+_LANG: contextvars.ContextVar[str] = contextvars.ContextVar("direk_lang", default="taglish")
+
+
+def set_language(lang: str | None) -> None:
+    _LANG.set("english" if str(lang).lower() == "english" else "taglish")
+
+
+def language_rule() -> str:
+    if _LANG.get() == "english":
+        return "LANGUAGE: write every caption, hook and line in plain natural English only. No Tagalog words."
+    return ("LANGUAGE: write in natural Taglish, the way Filipinos really talk, mixing Tagalog and English as the speaker does. "
+            "Keep the speaker's own words and spelling.")
+
+
+def _gemini_transcribe(audio: Path) -> dict:
+    """Speech to text with Gemini (same key as the editor brain, no extra account). Handles Taglish code-switching."""
+    if not XAI_KEY or "generativelanguage" not in XAI_BASE:
+        return {"text": "", "segments": []}
+    english = _LANG.get() == "english"
+    ask = ("Transcribe the speech in this audio with timestamps. " +
+           ("Write everything in English (translate any Tagalog to English). " if english else
+            "The speaker mixes Tagalog and English (Taglish): keep each word in the language it was spoken, "
+            "spell Tagalog the way Filipinos type it. ") +
+           'Return JSON only: {"segments":[{"start":seconds_as_number,"end":seconds_as_number,"text":"..."}]}. '
+           "Segments are one short phrase each (2 to 8 seconds). If there is no speech, return {\"segments\":[]}.")
+    b64 = base64.b64encode(audio.read_bytes()).decode()
+    body = {"model": FALLBACK_MODEL or MODEL, "temperature": 0, "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": ask}, {"type": "input_audio", "input_audio": {"data": b64, "format": "mp3"}}]}]}
+    try:
+        r = _post_chat(body)
+        if r.status_code != 200:
+            return {"text": "", "segments": []}
+        data = r.json(); _track(data.get("usage"))
+        raw = extract_json(data["choices"][0]["message"]["content"])
+        segs = [{"start": float(x["start"]), "end": float(x["end"]), "text": str(x["text"]).strip()}
+                for x in (raw.get("segments") if isinstance(raw, dict) else raw) or []
+                if str(x.get("text", "")).strip() and float(x["end"]) > float(x["start"])]
+        return {"text": " ".join(x["text"] for x in segs), "segments": segs}
+    except (AIError, KeyError, ValueError, TypeError):
+        return {"text": "", "segments": []}
+
+
 def transcribe(audio: Path) -> dict:
     """Return {"text": str, "segments": [{"start","end","text"}]}.
 
@@ -200,7 +243,7 @@ def transcribe(audio: Path) -> dict:
                 return {"text": d.get("text", ""), "segments": segs}
         except httpx.HTTPError:
             continue
-    return {"text": "", "segments": []}
+    return _gemini_transcribe(audio)
 
 
 def words_to_segments(words: list[dict], max_gap: float = 0.6, max_words: int = 10) -> list[dict]:

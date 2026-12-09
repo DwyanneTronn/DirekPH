@@ -192,7 +192,7 @@ def edit_list(plan: dict, profile: dict, clips: list[dict], avoid_hooks: list[di
         for f in c["frames"][:5]:
             content.append({"type": "text", "text": f"frame {f.stem}"})
             content.append(ai.image_part(f))
-    data = ai.chat_json(VOICE, content)
+    data = ai.chat_json(VOICE + "\n" + ai.language_rule(), content)
     segs = data.get("segments", data if isinstance(data, list) else [])
     return [s for s in segs if s.get("clip") in {c["name"] for c in clips}]
 
@@ -515,7 +515,7 @@ def hook_options(clips: list[dict], current_hook: dict | None, profile: dict, n:
             content.append({"type": "text", "text": f"frame {f.stem}"})
             content.append(ai.image_part(f))
     try:
-        data = ai.chat_json(VOICE, content)
+        data = ai.chat_json(VOICE + "\n" + ai.language_rule(), content)
         out = []
         by_id = {c["id"]: c for c in clips}
         for o in (data.get("options") if isinstance(data, dict) else data) or []:
@@ -555,7 +555,7 @@ def regen_captions(edl: dict, transcripts: dict[str, list[dict]], profile: dict)
     segs = [{"index": i, "clip_id": s["clip_id"], "timeline_start": round(starts[i], 2), "timeline_end": round(starts[i] + edlmod.seg_duration(s), 2),
              "speech": [t for t in transcripts.get(s["clip_id"], []) if t["end"] > s["in_sec"] and t["start"] < s["out_sec"]][:12]} for i, s in enumerate(edl["segments"])]
     try:
-        data = ai.chat_json(VOICE, [{"type": "text", "text": (
+        data = ai.chat_json(VOICE + "\n" + ai.language_rule(), [{"type": "text", "text": (
             "Write fresh on-screen captions for this cut. Timeline seconds are final video time. Match the creator's voice. Short (max ~8 words), "
             f"first caption is the hook. {'Never use emoji.' if (profile.get('caption_style') or {}).get('emoji_use') == 'none' else 'Emoji are OK sparingly.'} "
             f"Tone: {profile.get('tone_words')}. Never use: {profile.get('banned_words') or 'none'}. Return JSON "

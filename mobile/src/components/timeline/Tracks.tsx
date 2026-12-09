@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Image, Text, View } from 'react-native';
+import Animated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import { Edl, segDur, segStarts, snap, speedOf, totalDur } from '../../lib/edl';
 import { C, F } from '../../lib/theme';
@@ -11,9 +12,9 @@ export const MIN_PPS = 18, MAX_PPS = 320;
 const HANDLE = 20;
 
 type Props = {
-  edl: Edl; t: number; pps: number; width: number; selected: Selection;
+  edl: Edl; tSV: SharedValue<number>; pps: number; width: number; selected: Selection;
   thumbs: Record<string, string>; boundaries: Record<string, number[]>; musicTitle: string | null;
-  onScrubStart: () => void; onScrub: (t: number) => void; onZoom: (pps: number) => void; onSelect: (s: Selection) => void;
+  onScrubStart: () => void; onScrub: (t: number) => void; onScrubEnd: (t: number) => void; onZoom: (pps: number) => void; onSelect: (s: Selection) => void;
   onTrim: (segId: string, side: 'in' | 'out', sourceSec: number) => void;
   onReorder: (from: number, to: number) => void;
   onRetime: (capId: string, start: number, end: number) => void;
@@ -123,24 +124,25 @@ function CapHandle({ p, cap, side, x }: { p: Props; cap: Edl['captions'][number]
 }
 
 export function Tracks(p: Props) {
-  const { edl, t, pps, width } = p;
+  const { edl, tSV, pps, width } = p;
   const total = totalDur(edl);
   const starts = segStarts(edl);
   const startT = useRef(0);
   const startPps = useRef(pps);
   const pan = usePanGesture({
     runOnJS: true, activeOffsetX: [-8, 8],
-    onBegin: () => { startT.current = t; },
+    onBegin: () => { startT.current = tSV.value; },
     onActivate: () => p.onScrubStart(),
-    onUpdate: e => p.onScrub(startT.current - e.translationX / pps),
+    onUpdate: e => { const v = Math.min(Math.max(0, startT.current - e.translationX / pps), total); tSV.value = v; p.onScrub(v); },
+    onDeactivate: () => p.onScrubEnd(tSV.value),
   });
+  const moving = useAnimatedStyle(() => ({ transform: [{ translateX: width / 2 - tSV.value * pps }] }));
   const pinch = usePinchGesture({
     runOnJS: true,
     onBegin: () => { startPps.current = pps; },
     onUpdate: e => p.onZoom(Math.max(MIN_PPS, Math.min(MAX_PPS, startPps.current * e.scale))),
   });
   const gesture = useSimultaneousGestures(pan, pinch);
-  const x0 = width / 2 - t * pps;
   const tick = pps >= 80 ? 1 : pps >= 40 ? 2 : 5;
   const ticks: number[] = [];
   for (let s = 0; s <= total + 0.01; s += tick) ticks.push(s);
@@ -151,7 +153,7 @@ export function Tracks(p: Props) {
   return (
     <GestureDetector gesture={gesture}>
       <View style={{ height, width, overflow: 'hidden', backgroundColor: C.deep, borderRadius: 14, borderWidth: 1.5, borderColor: C.ink }}>
-        <View style={{ position: 'absolute', left: x0, top: 0, width: Math.max(total * pps, 1), height }}>
+        <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: Math.max(total * pps, 1), height }, moving]}>
           {ticks.map(s => (
             <View key={s} style={{ position: 'absolute', left: s * pps, top: 0 }}>
               <View style={{ width: 1, height: 8, backgroundColor: C.dim }} />
@@ -175,7 +177,7 @@ export function Tracks(p: Props) {
             onTouchEnd={() => p.onSelect({ kind: 'music', id: 'music' })}>
             <Text style={{ fontFamily: F.sansMed, fontSize: 11, color: C.ink }}>{edl.music ? `♪ ${p.musicTitle ?? edl.music.track_id}` : 'No music. Tap to add'}</Text>
           </View>
-        </View>
+        </Animated.View>
         <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 1, top: 0, width: 2, height, backgroundColor: C.acc, zIndex: 50 }} />
       </View>
     </GestureDetector>

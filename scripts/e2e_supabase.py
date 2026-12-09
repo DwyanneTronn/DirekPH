@@ -210,6 +210,9 @@ def main():
         from direk import edl as edlmod
         merged = {**edit, "captions": jc["result"]["captions"]}
         check(edlmod.validate(edlmod.repair(merged)) == [], "regenerated captions give a valid EDL")
+        jp = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"mode": "preview", "edl": edit}})["id"], 240)
+        check(jp["status"] == "done" and jp["result"].get("preview_path"), f"preview rendered ({jp.get('error') or 'ok'}): {jp['result'].get('duration')}s")
+        check(abs(jp["result"]["duration"] - edlmod.duration(edit)) < 0.4, "preview length matches the edit, so the ticker and picture agree")
         bad = wait_job(api, api.post("jobs", {"project_id": proj["id"], "kind": "regen_captions", "params": {"edl": {"nonsense": 1}}})["id"], 60)
         check(bad["status"] == "failed", "an invalid EDL is rejected, not rendered")
         print(f"\nPASSED ({ok_count} checks)")

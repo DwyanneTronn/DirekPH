@@ -4,6 +4,7 @@ import { BrandCfg, normaliseCfg } from './brandLogic';
 import { Job, uploadFile } from './data';
 import { supabase } from './supabase';
 import type { Caption, Edl, HookOption } from './edl';
+import { getLanguage } from './language';
 
 export const SOCIAL_CONNECT_ENABLED = process.env.EXPO_PUBLIC_SOCIAL_CONNECT_ENABLED === 'true';
 
@@ -125,7 +126,12 @@ export async function exportEdl(projectId: string, edl: Edl): Promise<Job> {
 }
 
 async function timelineJob(projectId: string, kind: 'hook_options' | 'regen_captions', edl: Edl): Promise<Job> {
-  const { data, error } = await supabase.from('jobs').insert({ project_id: projectId, kind, params: { edl } }).select().single();
+  const { data, error } = await supabase.from('jobs').insert({ project_id: projectId, kind, params: { edl, language: await getLanguage() } }).select().single();
+  if (error) throw error;
+  return data as Job;
+}
+export async function askPreview(projectId: string, edl: Edl): Promise<Job> {
+  const { data, error } = await supabase.from('jobs').insert({ project_id: projectId, kind: 'regen_captions', params: { mode: 'preview', edl, language: await getLanguage() } }).select().single();
   if (error) throw error;
   return data as Job;
 }

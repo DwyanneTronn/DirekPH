@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, Switch, Text, useWindowDimensions, View } from 'react-native';
@@ -11,6 +11,7 @@ import {
   addClip, Clip, createJob, createProject, friendlyError, getProject, LIMITS, listClips,
   newPath, Project, removeClip, saveClipOrder, signedUrl, updateProject, uploadFile,
 } from '../lib/data';
+import { getLanguage, Language, setLanguage } from '../lib/language';
 import { MOODS, PRESET_PREVIEW_BY_NAME } from '../lib/presets';
 import { HARD } from '../lib/theme';
 
@@ -69,6 +70,21 @@ export default function NewEdit() {
   const [choice, setChoice] = useState<string | null>(null);        // preset id, or 'reference'
   const [length, setLength] = useState<15 | 30 | 60>(30);
   const [captions, setCaptions] = useState(true);
+  const [lang, setLang] = useState<Language>('taglish');
+  const [tab, setTab] = useState<'mine' | 'presets'>('mine');
+  useEffect(() => { getLanguage().then(setLang); }, []);
+  const knownMine = useRef<number | null>(null);
+  // Coming back from "Learn my style": show the new style and select it.
+  useFocusEffect(useCallback(() => {
+    listProfiles().then(ps => {
+      const mine = ps.filter(p => p.user_id);
+      if (knownMine.current !== null && mine.length > knownMine.current) {
+        const newest = [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+        setTab('mine'); setChoice(newest.id);
+      }
+      knownMine.current = mine.length; setProfiles(ps);
+    }).catch(() => {});
+  }, []));
   const [mood, setMood] = useState<Project['music_mood']>('chill');
   const [title, setTitle] = useState('');
   const [capColor, setCapColor] = useState<string | null>(null);
@@ -178,7 +194,8 @@ export default function NewEdit() {
         target_length_sec: length, captions, music_mood: mood, status: 'queued',
         caption_color: capColor, highlight_color: hlColor, emoji_use: emoji,
       });
-      await createJob(project.id, 'render');
+      await setLanguage(lang);
+      await createJob(project.id, 'render', { language: lang });
       router.replace(`/processing/${project.id}`);
     } catch (e) { setErr(friendlyError(e)); setBusy(false); }
   }
@@ -229,8 +246,13 @@ export default function NewEdit() {
         <View>
           <Text style={{ fontFamily: F.display, fontSize: 24, color: C.ink }}>Pick a style</Text>
           <P dim>Your own styles come first, then the presets. Make one from your past videos for a result that looks like you.</P>
+          <Row style={{ marginTop: 10 }}>
+            <Chip on={tab === 'mine'} onPress={() => setTab('mine')}>My styles ({(profiles ?? []).filter(p => p.user_id).length})</Chip>
+            <Chip on={tab === 'presets'} onPress={() => setTab('presets')}>Presets</Chip>
+          </Row>
+          {tab === 'mine' && profiles && !profiles.some(p => p.user_id) ? <P dim style={{ marginTop: 8 }}>Nothing saved yet. Tap the first card to learn your style from your own videos. It is saved to your account.</P> : null}
           {profiles === null ? <Skeleton style={{ height: 380, marginTop: 10 }} /> : (
-            <FlatList horizontal data={[...profiles, { id: NEW_STYLE } as BrandProfile]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
+            <FlatList horizontal data={[{ id: NEW_STYLE } as BrandProfile, ...profiles.filter(p => (tab === 'mine') === !!p.user_id)]} keyExtractor={s => s.id} showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 12, paddingVertical: 14, paddingRight: 8 }} snapToInterval={cardW + 12} decelerationRate="fast"
               renderItem={({ item }) => {
                 const on = choice === item.id;
@@ -266,6 +288,14 @@ export default function NewEdit() {
             <H>Length</H>
             <Row>{([15, 30, 60] as const).map(n => <Chip key={n} on={length === n} onPress={() => setLength(n)}>{n} seconds</Chip>)}</Row>
             {totalSec > 0 && totalSec < length * 0.6 ? <P dim style={{ marginTop: 8 }}>You have {fmt(totalSec)} of footage, so the reel may come out shorter.</P> : null}
+          </Card>
+          <Card>
+            <H>Language</H>
+            <P dim>Captions and hooks are written in this language.</P>
+            <Row>
+              <Chip on={lang === 'taglish'} onPress={() => setLang('taglish')}>Taglish</Chip>
+              <Chip on={lang === 'english'} onPress={() => setLang('english')}>All English</Chip>
+            </Row>
           </Card>
           <Card>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

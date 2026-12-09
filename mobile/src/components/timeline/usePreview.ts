@@ -1,86 +1,97 @@
 import { useVideoPlayer, VideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Edl, locate, segDur, segStarts, speedOf, totalDur } from '../../lib/edl';
+import { useSharedValue } from 'react-native-reanimated';
+import { Edl, locate, totalDur } from '../../lib/edl';
 
 /**
- * Plays an EDL as an approximation of the final render: one native player, switched between clips at each
- * segment's in/out points, at the segment's speed. The playhead (t) is timeline seconds.
+ * Timeline playback. Two modes:
+ *  - "proxy": a small render of exactly this cut (made by the worker). One file, so picture, sound and playhead are the same
+ *    clock and cannot drift. Used for playing.
+ *  - "raw": while the cut has changed since the last preview, scrubbing shows the source clip, paused and muted.
+ * The playhead lives in a shared value (the tracks move on the UI thread) and in React state only ~8 times a second.
  */
-export function usePreview(edl: Edl, urls: Record<string, string>) {
-  const player: VideoPlayer = useVideoPlayer(null, p => { p.loop = false; p.muted = false; p.keepScreenOnWhilePlaying = true; });
+export function usePreview(edl: Edl, urls: Record<string, string>, proxyUrl: string | null, fresh: boolean) {
+  const raw: VideoPlayer = useVideoPlayer(null, p => { p.muted = true; p.loop = false; });
+  const prox: VideoPlayer = useVideoPlayer(null, p => { p.loop = false; p.timeUpdateEventInterval = 0.1; p.keepScreenOnWhilePlaying = true; });
+  const tSV = useSharedValue(0);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const edlRef = useRef(edl); edlRef.current = edl;
   const urlsRef = useRef(urls); urlsRef.current = urls;
+  const freshRef = useRef(fresh); freshRef.current = fresh;
   const tRef = useRef(0);
-  const idx = useRef(0);
-  const loaded = useRef<string | null>(null);
-  const busy = useRef(false);
+  const rawClip = useRef<string | null>(null);
+  const loadedProxy = useRef<string | null>(null);
+  const lastUi = useRef(0);
+  const lastSeek = useRef(0);
   const playingRef = useRef(false);
+  const wantPlay = useRef(false);
 
-  const setTime = (v: number) => { tRef.current = v; setT(v); };
+  const setTime = (v: number, force = false) => {
+    tRef.current = v; tSV.value = v;
+    const now = Date.now();
+    if (force || now - lastUi.current > 120) { lastUi.current = now; setT(v); }
+  };
 
-  /** Make segment `index` the one on screen, at source time `src`. Loads the clip if it is not the current file. */
-  const show = useCallback(async (index: number, src: number, autoplay: boolean) => {
-    const e = edlRef.current;
-    const seg = e.segments[index];
-    if (!seg) return;
-    const url = urlsRef.current[seg.clip_id];
-    if (!url) return;
-    idx.current = index;
-    try {
-      if (loaded.current !== seg.clip_id) {
-        busy.current = true;
-        loaded.current = seg.clip_id;
-        await player.replaceAsync({ uri: url });
-        busy.current = false;
-      }
-      player.playbackRate = speedOf(seg);
-      player.currentTime = src;
-      if (autoplay) player.play(); else player.pause();
-    } catch { busy.current = false; }
-  }, [player]);
-
-  const seek = useCallback((time: number, autoplay = playingRef.current) => {
-    const e = edlRef.current;
-    const clamped = Math.min(Math.max(0, time), Math.max(0, totalDur(e) - 0.001));
-    const at = locate(e, clamped);
-    setTime(clamped);
-    show(at.index, at.sourceSec, autoplay);
-  }, [show]);
-
-  const pause = useCallback(() => { playingRef.current = false; setPlaying(false); player.pause(); }, [player]);
-  const play = useCallback(() => {
-    const e = edlRef.current;
-    const from = tRef.current >= totalDur(e) - 0.05 ? 0 : tRef.current;
-    playingRef.current = true; setPlaying(true);
-    seek(from, true);
-  }, [seek]);
-
-  // The clock: while playing, follow the native player and hop to the next segment at the out point.
+  // load the preview file when a new one arrives
   useEffect(() => {
-    if (!playing) return;
-    const timer = setInterval(() => {
-      if (busy.current) return;
-      const e = edlRef.current;
-      const seg = e.segments[idx.current];
-      if (!seg) return;
-      const cur = player.currentTime;
-      if (cur >= seg.out_sec - 0.04) {
-        const next = idx.current + 1;
-        if (next >= e.segments.length) { playingRef.current = false; setPlaying(false); player.pause(); setTime(totalDur(e)); return; }
-        setTime(segStarts(e)[next]);
-        show(next, e.segments[next].in_sec, true);
-        return;
-      }
-      const start = segStarts(e)[idx.current];
-      setTime(Math.min(start + Math.max(0, cur - seg.in_sec) / speedOf(seg), start + segDur(seg)));
-    }, 50);
-    return () => clearInterval(timer);
-  }, [playing, player, show]);
+    if (!proxyUrl || loadedProxy.current === proxyUrl) return;
+    loadedProxy.current = proxyUrl;
+    prox.replaceAsync({ uri: proxyUrl }).then(() => {
+      prox.currentTime = Math.min(tRef.current, Math.max(0, prox.duration - 0.05));
+      if (wantPlay.current) { wantPlay.current = false; play(); }
+    }).catch(() => {});
+  }, [proxyUrl, prox]);                                              // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The edit changed under the playhead: keep the picture in step (and clamp if the video got shorter).
-  const refresh = useCallback(() => { seek(Math.min(tRef.current, totalDur(edlRef.current)), playingRef.current); }, [seek]);
+  const showRaw = useCallback(async (time: number) => {
+    const at = locate(edlRef.current, time);
+    const seg = edlRef.current.segments[at.index];
+    const url = seg && urlsRef.current[seg.clip_id];
+    if (!url) return;
+    try {
+      if (rawClip.current !== seg.clip_id) { rawClip.current = seg.clip_id; await raw.replaceAsync({ uri: url }); }
+      raw.currentTime = at.sourceSec;
+    } catch { /* a failed frame is not worth interrupting the user */ }
+  }, [raw]);
 
-  return { player, t, playing, play, pause, seek, refresh, tRef };
+  const useProxy = fresh && !!proxyUrl;
+
+  useEffect(() => {
+    const a = prox.addListener('timeUpdate', e => { if (freshRef.current && playingRef.current) setTime(e.currentTime); });
+    const b = prox.addListener('playToEnd', () => { playingRef.current = false; setPlaying(false); setTime(totalDur(edlRef.current), true); });
+    return () => { a.remove(); b.remove(); };
+  }, [prox]);                                                        // eslint-disable-line react-hooks/exhaustive-deps
+
+  const seek = useCallback((time: number) => {
+    const e = edlRef.current;
+    const c = Math.min(Math.max(0, time), Math.max(0, totalDur(e) - 0.001));
+    setTime(c);
+    const now = Date.now();
+    if (now - lastSeek.current < 60) return;                         // seeking is expensive: at most ~16 a second
+    lastSeek.current = now;
+    if (freshRef.current && loadedProxy.current) prox.currentTime = c; else showRaw(c);
+  }, [prox, showRaw]);                                               // eslint-disable-line react-hooks/exhaustive-deps
+
+  const finishSeek = useCallback((time: number) => {                  // after a scrub: land exactly where the finger stopped
+    const c = Math.min(Math.max(0, time), Math.max(0, totalDur(edlRef.current) - 0.001));
+    setTime(c, true);
+    if (freshRef.current && loadedProxy.current) prox.currentTime = c; else showRaw(c);
+  }, [prox, showRaw]);                                               // eslint-disable-line react-hooks/exhaustive-deps
+
+  const queuePlay = useCallback(() => { wantPlay.current = true; }, []);
+  const pause = useCallback(() => { playingRef.current = false; setPlaying(false); prox.pause(); raw.pause(); }, [prox, raw]);
+
+  /** false when the preview is stale: the caller must make a new one first. */
+  const play = useCallback((): boolean => {
+    if (!freshRef.current || !loadedProxy.current) return false;
+    const from = tRef.current >= totalDur(edlRef.current) - 0.1 ? 0 : tRef.current;
+    prox.currentTime = from; setTime(from, true);
+    playingRef.current = true; setPlaying(true); prox.play();
+    return true;
+  }, [prox]);                                                        // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the edit changed: stop, and show the source frame at the playhead
+  const onEdited = useCallback(() => { pause(); showRaw(Math.min(tRef.current, totalDur(edlRef.current))); }, [pause, showRaw]);
+
+  return { player: useProxy ? prox : raw, useProxy, t, tSV, playing, play, queuePlay, pause, seek, finishSeek, onEdited, tRef };
 }

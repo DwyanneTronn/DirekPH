@@ -25,6 +25,7 @@ export type RefVideo = { id: string; project_id: string; storage_path: string };
 export type LogLine = { time: string; message: string };
 export type JobResult = {
   duration?: number; seconds_cut?: number; clips_used?: number; clips_total?: number; shots?: number; music?: string | null;
+  preview_path?: string; options?: any[]; captions?: any[];
   style_name?: string; thumb_path?: string | null; hook?: { clip: string; start: number; caption: string }; style?: CustomStyle;
 };
 export type Job = {
@@ -168,8 +169,8 @@ export async function removeRef(r: RefVideo) {
 
 // ------------------------------------------------------------------ jobs
 
-export async function createJob(projectId: string, kind: Job['kind'] = 'render'): Promise<Job> {
-  const { data, error } = await supabase.from('jobs').insert({ project_id: projectId, kind }).select().single();
+export async function createJob(projectId: string, kind: Job['kind'] = 'render', params: Record<string, unknown> = {}): Promise<Job> {
+  const { data, error } = await supabase.from('jobs').insert({ project_id: projectId, kind, params }).select().single();
   if (error) throw error;
   return data as Job;
 }

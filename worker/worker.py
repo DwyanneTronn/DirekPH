@@ -23,6 +23,7 @@ from . import pipeline, store, styles  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 MUSIC = ROOT / "music"
+CACHE = ROOT / "data" / "clip_cache"
 POLL_SECONDS = 3
 STALE_MINUTES = 20
 
@@ -42,7 +43,12 @@ def _download_all(bucket: str, rows: list[dict], work: Path, prefix: str = "") -
     for row in rows:
         ext = Path(row["storage_path"]).suffix.lower() or ".mp4"
         dest = work / "in" / f"{prefix}{row['id']}{ext}"
-        store.download(bucket, row["storage_path"], dest)
+        cached = CACHE / f"{bucket}_{row['id']}{ext}"      # a clip never changes, so the timeline's repeated previews reuse it
+        if not cached.exists():
+            CACHE.mkdir(parents=True, exist_ok=True)
+            store.download(bucket, row["storage_path"], cached)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cached, dest)
         paths.append(dest)
     return paths
 
@@ -228,11 +234,34 @@ def handle_hook_options(job: dict, log: store.JobLog, work: Path):
     log.done(result={"options": opts}, cost_php=ai.pesos(scope), **metrics(scope, {}))
 
 
+def handle_preview(job: dict, log: store.JobLog, work: Path, project: dict, cfg: dict, clips: list[dict], edl_now: dict):
+    """Small, fast render of the timeline's current cut: one file, so picture, sound and playhead cannot drift apart."""
+    from direk import render_edl
+    cfg = apply_overrides(cfg, project)
+    log.say("Preparing your preview…", 10)
+    paths = _download_all("raw-clips", clips, work)
+    by_id = {p.stem: p for p in paths}
+    errs = edl_lib.validate(edl_now, {k: media.probe(v)["duration"] for k, v in by_id.items()})
+    if errs:
+        raise RuntimeError("That edit is not valid: " + errs[0])
+    full = work / "full.mp4"
+    log.say("Cutting…", 35)
+    render_edl.render(edl_now, by_id, cfg, work / "pv", full, music_dir=MUSIC, preset="ultrafast")
+    small = work / "preview.mp4"
+    media.run(["ffmpeg", "-y", "-v", "error", "-i", str(full), "-vf", "scale=360:640", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+               "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(small)])
+    path = f"{project['user_id']}/{project['id']}/preview_{job['id']}.mp4"
+    store.upload("renders", path, small, "video/mp4")
+    log.done(result={"preview_path": path, "duration": media.probe(small)["duration"]})
+
+
 def handle_regen_captions(job: dict, log: store.JobLog, work: Path):
     project, cfg, clips = _project_clips(job)
     edl_now = (job.get("params") or {}).get("edl")
     if not edl_now or edl_lib.validate(edl_now):
         raise RuntimeError("That edit is not valid.")
+    if (job.get("params") or {}).get("mode") == "preview":
+        return handle_preview(job, log, work, project, cfg, clips, edl_now)
     log.say("Writing new captions…", 30)
     scope = ai.start_scope()
     caps = brain.regen_captions(edl_now, {c["id"]: c.get("transcript") or [] for c in clips}, brand.edit_profile(cfg))
@@ -248,6 +277,7 @@ def process(job: dict):
     log = store.JobLog(job["id"])
     work = Path(tempfile.mkdtemp(prefix="direk_"))
     try:
+        ai.set_language((job.get("params") or {}).get("language"))
         HANDLERS[job["kind"]](job, log, work)
     except Exception as exc:                       # noqa: BLE001 - every failure must reach the user
         traceback.print_exc()

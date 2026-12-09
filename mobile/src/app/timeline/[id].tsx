@@ -10,7 +10,7 @@ import { MAX_PPS, MIN_PPS, Selection, Tracks } from '../../components/timeline/T
 import { usePreview } from '../../components/timeline/usePreview';
 import { Button, C, Chip, Err, F, P, Row, tap } from '../../components/ui';
 import {
-  askCaptions, askHookOptions, EdlVersion, exportEdl, getDraft, getProfile, getTranscripts, listEdlVersions, listProfiles, saveDraft,
+  askCaptions, askHookOptions, askPreview, EdlVersion, exportEdl, getDraft, getProfile, getTranscripts, listEdlVersions, listProfiles, saveDraft,
 } from '../../lib/brand';
 import { BrandCfg, DEFAULT_CFG } from '../../lib/brandLogic';
 import { friendlyError, getProject, listClips, signedUrl, watchJob } from '../../lib/data';
@@ -45,7 +45,12 @@ export default function Timeline() {
 
   const blank: E.Edl = useMemo(() => ({ edl_version: 1, canvas: { width: 1080, height: 1920, fps: 30 }, segments: [], captions: [], grade: 'none' }), []);
   const cur = edl ?? blank;
-  const pv = usePreview(cur, urls);
+  const [preview, setPreview] = useState<{ hash: string; url: string } | null>(null);
+  const hash = useMemo(() => JSON.stringify([cur.segments, cur.captions, cur.music, cur.grade]), [cur]);
+  const fresh = preview?.hash === hash;
+  const pv = usePreview(cur, urls, preview?.url ?? null, fresh);
+  const resync = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settle = () => { if (resync.current) clearTimeout(resync.current); resync.current = setTimeout(() => pv.onEdited(), 150); };
 
   // ---------------------------------------------------------------- load
   useEffect(() => {
@@ -71,7 +76,13 @@ export default function Timeline() {
 
   // first frame once the clips are ready
   const ready = edl && Object.keys(urls).length > 0;
-  useEffect(() => { if (ready) pv.seek(0, false); }, [ready]);          // eslint-disable-line react-hooks/exhaustive-deps
+  const askedFirst = useRef(false);
+  useEffect(() => {
+    if (!ready || askedFirst.current) return;
+    askedFirst.current = true;
+    pv.finishSeek(0);
+    makePreview(false);
+  }, [ready]);                                                           // eslint-disable-line react-hooks/exhaustive-deps
 
   // thumbnails: one per segment, made lazily from the signed URL
   useEffect(() => {
@@ -98,19 +109,19 @@ export default function Timeline() {
     try { await saveDraft(id, hist.current.present, baseVersion); setSaveState('saved'); } catch { dirty.current = true; setSaveState('unsaved'); }
   }, [id, baseVersion]);
 
-  const commit = useCallback((next: E.Edl, key: string | null = null, resync = true) => {
+  const commit = useCallback((next: E.Edl, key: string | null = null) => {
     if (!hist.current || next === hist.current.present) return;
     hist.current.push(next, key);
     setEdl(next); bump(n => n + 1);
     dirty.current = true; setSaveState('unsaved');
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(flush, 3000);                         // autosave a few seconds after the last change
-    if (resync) setTimeout(() => pv.refresh(), 0);
-  }, [flush, pv]);
+    pv.pause(); settle();
+  }, [flush, pv]);                                                       // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); flush(); }, [flush]);
 
-  const undo = () => { if (!hist.current) return; const e = hist.current.undo(); setEdl(e); bump(n => n + 1); dirty.current = true; setSaveState('unsaved'); saveTimer.current = setTimeout(flush, 3000); setTimeout(() => pv.refresh(), 0); };
-  const redo = () => { if (!hist.current) return; const e = hist.current.redo(); setEdl(e); bump(n => n + 1); dirty.current = true; setSaveState('unsaved'); saveTimer.current = setTimeout(flush, 3000); setTimeout(() => pv.refresh(), 0); };
+  const undo = () => { if (!hist.current) return; const e = hist.current.undo(); setEdl(e); bump(n => n + 1); dirty.current = true; setSaveState('unsaved'); saveTimer.current = setTimeout(flush, 3000); settle(); };
+  const redo = () => { if (!hist.current) return; const e = hist.current.redo(); setEdl(e); bump(n => n + 1); dirty.current = true; setSaveState('unsaved'); saveTimer.current = setTimeout(flush, 3000); settle(); };
 
   const boundaries = useMemo(() => Object.fromEntries(Object.entries(transcripts).map(([k, v]) => [k, E.wordBoundaries(v)])), [transcripts]);
   const musicTitle = cur.music ? TRACKS.find(x => x.id === cur.music!.track_id)?.title ?? cur.music.track_id : null;
@@ -130,6 +141,19 @@ export default function Timeline() {
     }).catch(e => { setWorking(null); setErr(friendlyError(e)); });
   }
 
+  /** Make a small render of the current cut so Play shows and sounds exactly like the result. */
+  function makePreview(thenPlay: boolean) {
+    const snapshot = hist.current!.present;
+    const snapHash = JSON.stringify([snapshot.segments, snapshot.captions, snapshot.music, snapshot.grade]);
+    runJob('Preparing preview…', () => askPreview(id, snapshot), async r => {
+      try {
+        const url = await signedUrl('renders', r?.preview_path, 7200);
+        if (thenPlay) pv.queuePlay();
+        setPreview({ hash: snapHash, url });
+      } catch (e) { setErr(friendlyError(e)); }
+    });
+  }
+
   async function doExport() {
     if (!edl) return;
     const problems = E.validate(edl, clipDur);
@@ -144,7 +168,7 @@ export default function Timeline() {
   const previewH = Math.min(height * 0.34, 330);
   const frameW = previewH * 9 / 16;
   const viewport = width - 24;
-  const activeCaps = cur.captions.filter(c => pv.t >= c.start_sec && pv.t < c.end_sec);
+  const activeCaps = pv.useProxy ? [] : cur.captions.filter(c => pv.t >= c.start_sec && pv.t < c.end_sec);
   const justify = brand.captions.position === 'top' ? 'flex-start' : brand.captions.position === 'lower-third' ? 'flex-end' : 'center';
 
   if (missing) return (
@@ -184,12 +208,15 @@ export default function Timeline() {
             {activeCaps.map(c => <CaptionText key={c.id} text={c.text} cfg={brand} hook={c.style_ref === 'hook'} scale={frameW / 1080} />)}
           </View>
         </PhoneFrame>
-        <Text style={{ fontFamily: F.sans, fontSize: 11, color: C.dim, marginTop: 4 }}>Preview. The final render may differ slightly (music and some effects are added at export).</Text>
+        <Text style={{ fontFamily: F.sans, fontSize: 11, color: fresh ? C.dim : C.hot, marginTop: 4, textAlign: 'center', paddingHorizontal: 20 }}>
+          {working === 'Preparing preview…' ? 'Building a preview of your cut…' : fresh ? 'Preview matches your edit. Low quality; export for full quality.' : 'You changed the cut. Tap Play to refresh the preview (a few seconds). Until then you see the original clip.'}
+        </Text>
       </View>
 
       {/* transport */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, marginVertical: 6 }}>
-        <Button title={pv.playing ? 'Pause' : 'Play'} onPress={() => (pv.playing ? pv.pause() : pv.play())} style={{ marginTop: 0, minHeight: 40, minWidth: 90 }} />
+        <Button title={pv.playing ? 'Pause' : working === 'Preparing preview…' ? 'Preparing…' : 'Play'} disabled={working === 'Preparing preview…'}
+          onPress={() => { if (pv.playing) pv.pause(); else if (!pv.play()) makePreview(true); }} style={{ marginTop: 0, minHeight: 40, minWidth: 110 }} />
         <Text style={{ fontFamily: F.sansBold, fontSize: 14, color: C.ink }}>{fmt(pv.t)} / {fmt(total)}</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <Button title="−" ghost onPress={() => setPps(p => Math.max(MIN_PPS, p / 1.4))} style={{ marginTop: 0, minHeight: 40, minWidth: 44, paddingHorizontal: 0 }} />
@@ -199,11 +226,11 @@ export default function Timeline() {
 
       {/* tracks */}
       <View style={{ paddingHorizontal: 12 }}>
-        <Tracks edl={cur} t={pv.t} pps={pps} width={viewport} selected={selected} thumbs={thumbs} boundaries={boundaries} musicTitle={musicTitle}
-          onScrubStart={() => pv.pause()} onScrub={t => pv.seek(t, false)} onZoom={setPps} onSelect={s => { setSelected(s); setHooks(null); }}
-          onTrim={(sid, side, sec) => { const e = E.trimSegment(h.present, sid, side, sec, clipDur); commit(e, `trim-${sid}-${side}`, false); const at = E.locate(e, pv.tRef.current); pv.seek(Math.min(pv.tRef.current, E.totalDur(e)), false); void at; }}
+        <Tracks edl={cur} tSV={pv.tSV} pps={pps} width={viewport} selected={selected} thumbs={thumbs} boundaries={boundaries} musicTitle={musicTitle}
+          onScrubStart={() => pv.pause()} onScrub={pv.seek} onScrubEnd={pv.finishSeek} onZoom={setPps} onSelect={s => { setSelected(s); setHooks(null); }}
+          onTrim={(sid, side, sec) => commit(E.trimSegment(h.present, sid, side, sec, clipDur), `trim-${sid}-${side}`)}
           onReorder={(from, to) => commit(E.moveSegment(h.present, from, to))}
-          onRetime={(cid, a, b) => commit(E.retimeCaption(h.present, cid, a, b), `retime-${cid}`, false)} />
+          onRetime={(cid, a, b) => commit(E.retimeCaption(h.present, cid, a, b), `retime-${cid}`)} />
       </View>
 
       {/* tools */}
@@ -229,7 +256,7 @@ export default function Timeline() {
         {selCap ? (
           <View>
             <Text style={tool.title}>Caption · {selCap.start_sec.toFixed(1)}s to {selCap.end_sec.toFixed(1)}s · drag the red edges to retime</Text>
-            <TextInput value={selCap.text} onChangeText={t => commit(E.setCaptionText(h.present, selCap.id, t), `text-${selCap.id}`, false)} multiline maxLength={200}
+            <TextInput value={selCap.text} onChangeText={t => commit(E.setCaptionText(h.present, selCap.id, t), `text-${selCap.id}`)} multiline maxLength={200}
               style={tool.input} placeholder="Caption text" placeholderTextColor="#9a8f7d" />
             <Text style={tool.label}>Tap a word to highlight it</Text>
             <Row>{E.words(selCap.text).map((w, i) => (
@@ -251,7 +278,7 @@ export default function Timeline() {
             {cur.music ? (
               <View>
                 <Text style={tool.label}>Volume</Text>
-                <Slide value={cur.music.volume_db ?? -18} min={-40} max={0} step={1} onChange={v => commit(E.setMusicVolume(h.present, v), 'music-vol', false)} format={v => `${Math.round(v)} dB`} />
+                <Slide value={cur.music.volume_db ?? -18} min={-40} max={0} step={1} onChange={v => commit(E.setMusicVolume(h.present, v), 'music-vol')} format={v => `${Math.round(v)} dB`} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
                   <Text style={{ fontFamily: F.sansMed, color: C.ink, flex: 1 }}>Lower the music when someone talks</Text>
                   <Switch value={cur.music.duck_under_speech !== false} onValueChange={v => { tap(); commit(E.setDuck(h.present, v)); }} trackColor={{ true: C.acc, false: C.line }} thumbColor={C.paper} />
